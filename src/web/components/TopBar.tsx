@@ -23,6 +23,7 @@ interface TopBarProps {
   deltaCount: number;
   deltaOnly: boolean;
   analyzingLabel?: string | null;
+  switchingTargetLabel?: string | null;
   onChangeTheme: (theme: ThemeId) => void;
   onChangeViewMode: (mode: ViewMode) => void;
   onToggleDeltaOnly: () => void;
@@ -49,6 +50,7 @@ export function TopBar({
   deltaCount,
   deltaOnly,
   analyzingLabel,
+  switchingTargetLabel,
   onChangeTheme,
   onChangeViewMode,
   onToggleDeltaOnly,
@@ -107,16 +109,37 @@ export function TopBar({
           type="button"
           className="btn pr-switcher-btn"
           onClick={onOpenSourceDialog}
-          title={`${cleanRepoName} · ${currentRefLabel} ${session.meta.title}\n${branchHint}\n클릭해서 PR 또는 소스 변경`}
+          title={
+            switchingTargetLabel
+              ? `${switchingTargetLabel} 분석 중 · 클릭해서 PR 또는 소스 변경`
+              : `${cleanRepoName} · ${currentRefLabel} ${session.meta.title}\n${branchHint}\n클릭해서 PR 또는 소스 변경`
+          }
         >
-          <span className="pr-switcher-repo">{cleanRepoName}</span>
-          <span className="pr-switcher-slash" aria-hidden="true">/</span>
-          <span className="pr-switcher-num">{currentRefLabel}</span>
+          {switchingTargetLabel ? (
+            <span className="pr-switcher-num">{switchingTargetLabel}</span>
+          ) : (
+            <>
+              <span className="pr-switcher-repo">{cleanRepoName}</span>
+              <span className="pr-switcher-slash" aria-hidden="true">/</span>
+              <span className="pr-switcher-num">{currentRefLabel}</span>
+            </>
+          )}
           <ChevronDownIcon
             size={ICON_SIZE.xs}
             className="pr-switcher-chevron"
           />
         </button>
+
+        {!switchingTargetLabel && session.meta.headRef && session.meta.baseRef && (
+          <div
+            className="topbar-branch-flow"
+            title={`${session.meta.headRef} → ${session.meta.baseRef}`}
+          >
+            <span className="pr-branch-chip">{session.meta.headRef}</span>
+            <span className="pr-branch-arrow" aria-hidden="true">→</span>
+            <span className="pr-branch-chip target">{session.meta.baseRef}</span>
+          </div>
+        )}
 
         {analyzingLabel && (
           <span className="analyzing-pill" role="status" aria-live="polite">
@@ -127,7 +150,7 @@ export function TopBar({
       </div>
 
       <div className="topbar-right">
-        {deltaCount > 0 && (
+        {!switchingTargetLabel && deltaCount > 0 && (
           <button
             type="button"
             className={`btn btn-ghost delta-toggle-btn${deltaOnly ? ' active' : ''}`}
@@ -145,6 +168,7 @@ export function TopBar({
           type="button"
           className="btn btn-ghost topbar-search-btn"
           onClick={onOpenPalette}
+          disabled={Boolean(switchingTargetLabel)}
           aria-label="빠른 검색"
           title="빠른 검색 (⌘K)"
         >
@@ -233,7 +257,7 @@ export function TopBar({
 
         <div className="topbar-sep" aria-hidden="true" />
 
-        {session.meta.kind === 'github-pr' && (
+        {!switchingTargetLabel && session.meta.kind === 'github-pr' && (
           <button
             type="button"
             className="btn btn-ghost topbar-pr-status-btn"
@@ -249,12 +273,15 @@ export function TopBar({
         <button
           type="button"
           className="btn btn-primary"
+          disabled={Boolean(switchingTargetLabel)}
           onClick={onOpenSubmitDialog}
         >
           <CommentIcon size={ICON_SIZE.sm} />
           <span className="btn-label-long">리뷰 제출</span>
           <span className="btn-label-short">제출</span>
-          {commentCount > 0 && <span className="comment-count-badge">{commentCount}</span>}
+          {!switchingTargetLabel && commentCount > 0 && (
+            <span className="comment-count-badge">{commentCount}</span>
+          )}
         </button>
       </div>
     </header>

@@ -32,7 +32,7 @@ export function PrOverview({ session, onStartReview, onOpenPrStatusDialog }: PrO
     <article className="flex w-full max-w-[1080px] flex-col gap-6 pt-1 pb-12" aria-label="PR 개요">
       <header className="flex flex-col gap-2.5 border-b border-border-subtle pb-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="m-0 max-w-[72ch] text-[19px] leading-[1.35] font-bold tracking-[-0.02em] text-ink-primary [text-wrap:balance]">
+          <h1 className="m-0 text-[19px] leading-[1.35] font-bold tracking-[-0.02em] text-ink-primary">
             {meta.title}
           </h1>
           <div className="flex shrink-0 items-center gap-1">
@@ -84,7 +84,7 @@ export function PrOverview({ session, onStartReview, onOpenPrStatusDialog }: PrO
 
       <section className="flex w-full flex-col gap-3">
         {meta.body ? (
-          <div className="pr-overview-body max-w-[78ch]">
+          <div className="pr-overview-body w-full">
             <MarkdownBody content={meta.body} />
           </div>
         ) : (

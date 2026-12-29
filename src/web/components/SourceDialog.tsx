@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { XIcon } from '@primer/octicons-react';
-import type { PrListItem, ReviewSession } from '../../shared/types';
+import type { EnvironmentInfo, PrListItem, ReviewSession } from '../../shared/types';
 import { CustomSelect } from './CustomSelect';
 import { Button, ICON_SIZE } from './ui';
 
 interface SourceDialogProps {
   open: boolean;
   session: ReviewSession;
+  envInfo: EnvironmentInfo | null;
   onClose: () => void;
+  onOpenSettings: () => void;
   onApply: (payload: {
     source: 'pr' | 'git' | 'demo';
     prRef?: string;
@@ -15,7 +17,14 @@ interface SourceDialogProps {
   }) => Promise<void>;
 }
 
-export function SourceDialog({ open, session, onClose, onApply }: SourceDialogProps) {
+export function SourceDialog({
+  open,
+  session,
+  envInfo,
+  onClose,
+  onOpenSettings,
+  onApply,
+}: SourceDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [source, setSource] = useState<'pr' | 'git' | 'demo'>('pr');
   const [prRef, setPrRef] = useState('');
@@ -52,7 +61,7 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
     return () => {
       active = false;
     };
-  }, [open, source, prFilter]);
+  }, [open, source, prFilter, envInfo?.cwd]);
 
   useEffect(() => {
     const el = dialogRef.current;
@@ -135,6 +144,25 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
                 setPrRef(e.target.value);
               }}
             />
+
+            {envInfo && (
+              <div className="flex items-center justify-between gap-2 px-0.5 text-xs text-ink-faint">
+                <span className="truncate font-mono">
+                  {envInfo.repoFullName ?? envInfo.repoName}
+                  {envInfo.githubUser ? ` · @${envInfo.githubUser}` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:text-ink-primary hover:underline"
+                  onClick={() => {
+                    onClose();
+                    onOpenSettings();
+                  }}
+                >
+                  변경
+                </button>
+              </div>
+            )}
 
             <div className="pr-picker">
               <div className="pr-picker-tabs">

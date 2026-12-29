@@ -32,6 +32,7 @@ interface SidebarRailProps {
   session: ReviewSession;
   activeGroupId: string;
   mobileOpen: boolean;
+  switchingTargetLabel?: string | null;
   onSelectGroup: (id: string, hunkId?: string) => void;
   onCloseMobile: () => void;
   onRetryAi?: () => void;
@@ -43,6 +44,7 @@ export function SidebarRail({
   session,
   activeGroupId,
   mobileOpen,
+  switchingTargetLabel,
   onSelectGroup,
   onCloseMobile,
   onRetryAi,
@@ -153,33 +155,46 @@ export function SidebarRail({
         <div className="rail-header">
           <div className="brand-row">
             <span className="brand-name">pr-chapter</span>
-            {session.meta.isSynthetic && (
+            {!switchingTargetLabel && session.meta.isSynthetic && (
               <div className="brand-tags">
                 <span className="synthetic-pill">샘플</span>
               </div>
             )}
           </div>
 
-          <h2 className="pr-heading">{session.meta.title}</h2>
-          <div className="pr-sub" title={session.meta.subtitle}>
-            {session.meta.prNumber ? `#${session.meta.prNumber} · ` : ''}
-            {session.meta.subtitle}
-          </div>
+          {switchingTargetLabel ? (
+            <>
+              <h2 className="pr-heading">{switchingTargetLabel}</h2>
+              <div className="pr-sub">새 변경 내역 분석 중...</div>
+            </>
+          ) : (
+            <>
+              <h2 className="pr-heading">{session.meta.title}</h2>
 
-          <div className="coverage-line" aria-label="변경 블록 매핑 현황">
-            <span className="coverage-main">
-              <strong>
-                {session.coverage.mappedHunks}/{session.coverage.totalHunks}
-              </strong>{' '}
-              hunks · <span className="coverage-pct">{coveragePct}%</span>
-            </span>
-            <span className="coverage-delta">
-              <span className="stat-add">+{session.coverage.totalAdditions}</span>
-              <span className="stat-del">-{session.coverage.totalDeletions}</span>
-            </span>
-          </div>
+              <div className="coverage-line" aria-label="변경 블록 매핑 현황">
+                <span className="coverage-main">
+                  <strong>
+                    {session.coverage.mappedHunks}/{session.coverage.totalHunks}
+                  </strong>{' '}
+                  hunks · <span className="coverage-pct">{coveragePct}%</span>
+                </span>
+                <span className="coverage-delta">
+                  <span className="stat-add">+{session.coverage.totalAdditions}</span>
+                  <span className="stat-del">-{session.coverage.totalDeletions}</span>
+                </span>
+              </div>
+            </>
+          )}
         </div>
 
+        {switchingTargetLabel ? (
+          <nav className="rail-list" aria-busy="true">
+            <div className="px-2 py-4 text-xs text-ink-faint">
+              변경 블록을 기능별로 묶는 중입니다...
+            </div>
+          </nav>
+        ) : (
+          <>
         {showOverview && (
           <div className="rail-overview-wrap">
             <button
@@ -261,9 +276,11 @@ export function SidebarRail({
             })
           )}
         </nav>
+          </>
+        )}
 
         <div className="rail-footer">
-          {session.aiFallbackReason && (
+          {!switchingTargetLabel && session.aiFallbackReason && (
             <div className="rail-fallback-card" role="status">
               <div className="rail-fallback-head">
                 <AlertIcon size={ICON_SIZE.xs} className="rail-fallback-icon" />
@@ -316,24 +333,17 @@ export function SidebarRail({
                 <button
                   type="button"
                   className="rail-util-btn"
-                  title="AI 엔진 · 모델 · 캐시 설정"
+                  title="저장소 · AI · 단축키 설정"
                   onClick={() => {
                     onCloseMobile();
                     onOpenSettingsDialog();
                   }}
                 >
                   <GearIcon size={ICON_SIZE.xs} />
-                  <span>AI 설정</span>
+                  <span>설정</span>
                 </button>
               )}
             </div>
-            <span className="rail-kbd-hint" aria-label="키보드 단축키">
-              <span>j/k 이동</span>
-              <span aria-hidden="true">·</span>
-              <span>t 테스트</span>
-              <span aria-hidden="true">·</span>
-              <span>⌘K 검색</span>
-            </span>
           </div>
         </div>
       </aside>

@@ -5,6 +5,7 @@ import type {
   CommentSide,
   DiffHunk,
   DiffLine,
+  EnvironmentInfo,
   HunkLayer,
   InlineCommentDraft,
   ReviewSession,
@@ -42,6 +43,7 @@ export function App() {
   const [comments, setComments] = useState<InlineCommentDraft[]>([]);
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+  const [envInfo, setEnvInfo] = useState<EnvironmentInfo | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
     defaultEngine: 'auto',
     model: '',
@@ -124,6 +126,17 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    fetch('/api/environment')
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as EnvironmentInfo;
+      })
+      .then((data) => {
+        if (active && data) setEnvInfo(data);
+      })
+      .catch(() => {
+        // leave null
+      });
     fetch('/api/settings')
       .then(async (res) => {
         if (!res.ok) return null;
@@ -440,6 +453,20 @@ export function App() {
     });
   };
 
+  const handleChangeCwd = async (cwd: string): Promise<EnvironmentInfo> => {
+    const res = await fetch('/api/environment', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cwd }),
+    });
+    const data = (await res.json()) as EnvironmentInfo & { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error ?? '저장소 경로를 변경하지 못했습니다.');
+    }
+    setEnvInfo(data);
+    return data;
+  };
+
   const handleSaveSettings = async (next: AppSettings, reanalyze: boolean) => {
     const res = await fetch('/api/settings', {
       method: 'PUT',
@@ -529,6 +556,7 @@ export function App() {
 
   const isSwitching = analyzingState?.mode === 'switch';
   const isReanalyzing = analyzingState?.mode === 'reanalyze';
+  const switchingTargetLabel = isSwitching ? analyzingState.targetLabel : null;
   const effectiveViewMode: ViewMode = isMobileViewport ? 'unified' : viewMode;
 
   return (
@@ -537,6 +565,7 @@ export function App() {
         session={session}
         activeGroupId={isOverviewActive ? OVERVIEW_GROUP_ID : activeGroup.id}
         mobileOpen={mobileRailOpen}
+        switchingTargetLabel={switchingTargetLabel}
         onSelectGroup={handleSelectGroup}
         onCloseMobile={() => setMobileRailOpen(false)}
         onRetryAi={handleRetryAi}
@@ -553,6 +582,7 @@ export function App() {
           deltaCount={deltaHunkSet.size}
           deltaOnly={deltaOnly}
           analyzingLabel={analyzingState ? `${analyzingState.label} · ${analyzingSec}s` : null}
+          switchingTargetLabel={switchingTargetLabel}
           onChangeTheme={setTheme}
           onChangeViewMode={setViewMode}
           onToggleDeltaOnly={() => setDeltaOnly((v) => !v)}
@@ -720,7 +750,9 @@ export function App() {
       <SourceDialog
         open={sourceDialogOpen}
         session={session}
+        envInfo={envInfo}
         onClose={() => setSourceDialogOpen(false)}
+        onOpenSettings={() => setSettingsDialogOpen(true)}
         onApply={handleReanalyze}
       />
 
@@ -728,8 +760,10 @@ export function App() {
         open={settingsDialogOpen}
         session={session}
         settings={settings}
+        envInfo={envInfo}
         onClose={() => setSettingsDialogOpen(false)}
         onSave={handleSaveSettings}
+        onChangeCwd={handleChangeCwd}
       />
 
       <CommandPalette

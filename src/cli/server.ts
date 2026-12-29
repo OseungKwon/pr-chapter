@@ -5,7 +5,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
-import type { AppSettings, MergeMethod, ReasoningEffort, ReviewSession, SubmitReviewRequest } from '../shared/types.js';
+import type {
+  AppSettings,
+  EnvironmentInfo,
+  MergeMethod,
+  ReasoningEffort,
+  ReviewSession,
+  SubmitReviewRequest,
+} from '../shared/types.js';
 import { createDemoSession } from './demoData.js';
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
@@ -171,9 +178,62 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown): v
   res.end(body);
 }
 
+async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
+  const repoName = path.basename(cwd);
+  let resolvedCwd = cwd;
+  let repoFullName: string | undefined;
+  let githubUser: string | undefined;
+  let githubHost: string | undefined;
+  let githubError: string | undefined;
+
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-toplevel'], {
+      cwd,
+      timeout: 5_000,
+    });
+    if (stdout.trim()) resolvedCwd = stdout.trim();
+  } catch {
+    // keep raw cwd if not a git repo
+  }
+
+  try {
+    const { stdout } = await execFileAsync('gh', ['repo', 'view', '--json', 'nameWithOwner'], {
+      cwd: resolvedCwd,
+      timeout: 8_000,
+    });
+    const parsed = JSON.parse(stdout) as { nameWithOwner?: string };
+    if (parsed.nameWithOwner?.trim()) repoFullName = parsed.nameWithOwner.trim();
+  } catch {
+    // repo may not have a GitHub remote or gh not logged in
+  }
+
+  try {
+    const { stdout } = await execFileAsync('gh', ['api', 'user', '--jq', '.login'], {
+      cwd: resolvedCwd,
+      timeout: 8_000,
+    });
+    if (stdout.trim()) {
+      githubUser = stdout.trim();
+      githubHost = 'github.com';
+    }
+  } catch {
+    githubError = 'GitHub CLI 로그인이 필요합니다 (gh auth login)';
+  }
+
+  return {
+    cwd: resolvedCwd,
+    repoName: path.basename(resolvedCwd) || repoName,
+    repoFullName,
+    githubUser,
+    githubHost,
+    githubError,
+  };
+}
+
 export async function startViewerServer(
   options: ServerOptions,
 ): Promise<{ url: string; close: () => Promise<void> }> {
+  let activeCwd = options.cwd;
   let currentSession = options.initialSession;
   const webDistDir = path.resolve(__dirname, '../web');
 
@@ -182,6 +242,42 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/session' && req.method === 'GET') {
       sendJson(res, 200, currentSession);
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/environment' && req.method === 'GET') {
+      const info = await fetchEnvironmentInfo(activeCwd);
+      sendJson(res, 200, info);
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/environment' && req.method === 'PUT') {
+      try {
+        const body = await readJsonBody(req);
+        const rawPath = typeof body.cwd === 'string' ? body.cwd.trim() : '';
+        if (!rawPath) {
+          sendJson(res, 400, { error: '저장소 경로를 입력하세요.' });
+          return;
+        }
+        const expanded = rawPath.startsWith('~/')
+          ? path.join(os.homedir(), rawPath.slice(2))
+          : rawPath === '~'
+            ? os.homedir()
+            : rawPath;
+        const target = path.resolve(expanded);
+        const stat = await fs.stat(target);
+        if (!stat.isDirectory()) {
+          sendJson(res, 400, { error: '디렉터리 경로가 아닙니다.' });
+          return;
+        }
+        activeCwd = target;
+        const info = await fetchEnvironmentInfo(activeCwd);
+        sendJson(res, 200, info);
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : '저장소 경로를 변경하지 못했습니다.',
+        });
+      }
       return;
     }
 
@@ -228,7 +324,7 @@ export async function startViewerServer(
           return;
         }
         const result = await readFileContextLines({
-          cwd: options.cwd,
+          cwd: activeCwd,
           filePath,
           start: Number.isFinite(start) ? start : 1,
           end: Number.isFinite(end) ? end : 20,
@@ -275,7 +371,7 @@ export async function startViewerServer(
       try {
         const filter =
           reqUrl.searchParams.get('filter') === 'review-requested' ? 'review-requested' : 'all';
-        const prs = await listOpenPrs(options.cwd, filter);
+        const prs = await listOpenPrs(activeCwd, filter);
         sendJson(res, 200, { prs });
       } catch (err) {
         sendJson(res, 400, {
@@ -416,7 +512,7 @@ export async function startViewerServer(
             sendJson(res, 400, { error: 'PR 번호 또는 URL을 입력하거나 목록에서 선택하세요.' });
             return;
           }
-          const loaded = await loadGithubPrDiff(prRef, options.cwd);
+          const loaded = await loadGithubPrDiff(prRef, activeCwd);
           const hunks = parseUnifiedDiff(loaded.rawDiff);
           currentSession = await buildReviewSession({
             hunks,
@@ -424,7 +520,7 @@ export async function startViewerServer(
             preferredEngine: engine,
             model,
             reasoningEffort,
-            cwd: options.cwd,
+            cwd: activeCwd,
             headSha: loaded.headSha,
             noCache,
           });
@@ -434,7 +530,7 @@ export async function startViewerServer(
 
         if (source === 'git') {
           const base = typeof body.base === 'string' && body.base.trim() ? body.base.trim() : undefined;
-          const loaded = await loadLocalGitDiff(options.cwd, { base });
+          const loaded = await loadLocalGitDiff(activeCwd, { base });
           const hunks = parseUnifiedDiff(loaded.rawDiff);
           if (hunks.length === 0) {
             sendJson(res, 400, {
@@ -448,7 +544,7 @@ export async function startViewerServer(
             preferredEngine: engine,
             model,
             reasoningEffort,
-            cwd: options.cwd,
+            cwd: activeCwd,
             headSha: loaded.headSha,
             noCache,
           });

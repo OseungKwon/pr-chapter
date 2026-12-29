@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { XIcon } from '@primer/octicons-react';
-import type { AppSettings, CliEngineId, ReasoningEffort, ReviewSession } from '../../shared/types';
+import type { AppSettings, CliEngineId, EnvironmentInfo, ReasoningEffort, ReviewSession } from '../../shared/types';
 import { CustomSelect, type SelectOption } from './CustomSelect';
 import { Button, ICON_SIZE } from './ui';
 
@@ -8,8 +8,10 @@ interface SettingsDialogProps {
   open: boolean;
   session: ReviewSession;
   settings: AppSettings;
+  envInfo: EnvironmentInfo | null;
   onClose: () => void;
   onSave: (next: AppSettings, reanalyze: boolean) => Promise<void>;
+  onChangeCwd: (cwd: string) => Promise<EnvironmentInfo>;
 }
 
 const EFFORT_OPTIONS: Array<{ value: ReasoningEffort; label: string }> = [
@@ -25,11 +27,16 @@ export function SettingsDialog({
   open,
   session,
   settings,
+  envInfo,
   onClose,
   onSave,
+  onChangeCwd,
 }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [draft, setDraft] = useState<AppSettings>(settings);
+  const [cwdDraft, setCwdDraft] = useState(envInfo?.cwd ?? '');
+  const [cwdBusy, setCwdBusy] = useState(false);
+  const [cwdStatus, setCwdStatus] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [customMode, setCustomMode] = useState(false);
   const [engineModels, setEngineModels] = useState<Record<string, Array<SelectOption<string>>>>({});
   const [modelsLoading, setModelsLoading] = useState(false);
@@ -107,6 +114,8 @@ export function SettingsDialog({
     if (!el) return;
     if (open && !el.open) {
       setDraft(settings);
+      setCwdDraft(envInfo?.cwd ?? '');
+      setCwdStatus(null);
       const list = engineModels[settings.defaultEngine] ?? [];
       const isPreset = !settings.model || list.some((o) => o.value === settings.model);
       setCustomMode(Boolean(settings.model) && list.length > 0 && !isPreset);
@@ -115,7 +124,34 @@ export function SettingsDialog({
     } else if (!open && el.open) {
       el.close();
     }
-  }, [open, settings, engineModels]);
+  }, [open, settings, engineModels, envInfo?.cwd]);
+
+  const handleApplyCwd = async () => {
+    const trimmed = cwdDraft.trim();
+    if (!trimmed) {
+      setCwdStatus({ tone: 'err', text: '저장소 경로를 입력하세요.' });
+      return;
+    }
+    setCwdBusy(true);
+    setCwdStatus(null);
+    try {
+      const updated = await onChangeCwd(trimmed);
+      setCwdDraft(updated.cwd);
+      setCwdStatus({
+        tone: 'ok',
+        text: updated.repoFullName
+          ? `${updated.repoFullName}로 변경되었습니다.`
+          : `${updated.repoName} 폴더로 변경되었습니다.`,
+      });
+    } catch (err) {
+      setCwdStatus({
+        tone: 'err',
+        text: err instanceof Error ? err.message : '경로를 변경하지 못했습니다.',
+      });
+    } finally {
+      setCwdBusy(false);
+    }
+  };
 
   const has = (bin: CliEngineId) => session.availableCliEngines.includes(bin);
 
@@ -150,7 +186,7 @@ export function SettingsDialog({
   return (
     <dialog
       ref={dialogRef}
-      className="source-dialog"
+      className="source-dialog settings-dialog"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -167,11 +203,64 @@ export function SettingsDialog({
         }}
       >
         <div className="dialog-head">
-          <h2 className="dialog-title">AI · 분석 기본 설정</h2>
+          <h2 className="dialog-title">설정</h2>
           <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
             <XIcon size={ICON_SIZE.md} />
           </button>
         </div>
+
+        <section className="flex flex-col gap-3 border-b border-border-subtle pb-4">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-ink-body">GitHub 계정</span>
+            {envInfo?.githubUser ? (
+              <span className="font-mono text-xs text-ink-primary">
+                @{envInfo.githubUser}
+                {envInfo.githubHost ? ` · ${envInfo.githubHost}` : ''}
+              </span>
+            ) : (
+              <span className="text-xs text-warn">
+                {envInfo?.githubError ?? '확인 중...'}
+              </span>
+            )}
+          </div>
+
+          <div className="field">
+            <label htmlFor="settings-cwd">기준 저장소 경로</label>
+            <div className="flex items-center gap-2">
+              <input
+                id="settings-cwd"
+                type="text"
+                className="min-w-0 flex-1 font-mono text-xs"
+                placeholder="/path/to/repo"
+                value={cwdDraft}
+                onChange={(e) => {
+                  setCwdDraft(e.target.value);
+                  setCwdStatus(null);
+                }}
+              />
+              <Button
+                variant="secondary"
+                disabled={cwdBusy || !cwdDraft.trim() || cwdDraft.trim() === envInfo?.cwd}
+                onClick={() => void handleApplyCwd()}
+              >
+                {cwdBusy ? '확인 중' : '적용'}
+              </Button>
+            </div>
+            {cwdStatus ? (
+              <p
+                className={`m-0 text-xs ${
+                  cwdStatus.tone === 'ok' ? 'text-success' : 'text-danger'
+                }`}
+              >
+                {cwdStatus.text}
+              </p>
+            ) : envInfo?.repoFullName ? (
+              <p className="m-0 font-mono text-xs text-ink-faint">
+                연결된 원격: {envInfo.repoFullName}
+              </p>
+            ) : null}
+          </div>
+        </section>
 
         <div className="field">
           <label htmlFor="settings-engine">기본 AI CLI 엔진</label>
@@ -277,6 +366,24 @@ export function SettingsDialog({
           />
           <span>로컬 분석 캐시 기본 사용</span>
         </label>
+
+        <section className="settings-shortcuts" aria-label="키보드 단축키">
+          <span className="text-xs font-semibold text-ink-body">키보드 단축키</span>
+          <div className="settings-shortcut-list">
+            <div className="settings-shortcut-item">
+              <kbd>j / k</kbd>
+              <span>이전·다음 기능 이동</span>
+            </div>
+            <div className="settings-shortcut-item">
+              <kbd>t</kbd>
+              <span>관련 테스트 접기/펼치기</span>
+            </div>
+            <div className="settings-shortcut-item">
+              <kbd>⌘K</kbd>
+              <span>기능·파일 빠른 검색</span>
+            </div>
+          </div>
+        </section>
 
         {error && <div className="error-banner">{error}</div>}
 

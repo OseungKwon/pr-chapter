@@ -227,3 +227,12 @@ export interface AppSettings {
   reasoningEffort: ReasoningEffort;
   useCache: boolean;
 }
+
+export interface EnvironmentInfo {
+  cwd: string;
+  repoName: string;
+  repoFullName?: string;
+  githubUser?: string;
+  githubHost?: string;
+  githubError?: string;
+}

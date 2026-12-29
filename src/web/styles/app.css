@@ -100,14 +100,77 @@
   text-wrap: balance;
 }
 
-.pr-sub {
-  margin-top: 4px;
+.pr-meta-block {
+  margin-top: 8px;
+}
+
+.topbar-branch-flow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-left: 12px;
+  border-left: 1px solid var(--border-subtle);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--text-faint);
   white-space: nowrap;
   overflow: hidden;
+}
+
+.topbar-branch-flow .pr-branch-chip {
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.topbar-branch-flow .pr-branch-chip.target {
+  flex-shrink: 0;
+}
+
+.pr-branch-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.pr-num-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.pr-branch-chip {
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+.pr-branch-chip.target {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.pr-branch-arrow {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.pr-sub {
+  margin-top: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-body);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .coverage-line {
@@ -558,6 +621,7 @@
 
 .topbar-left {
   min-width: 0;
+  gap: 12px;
 }
 
 .topbar-right {
@@ -764,7 +828,6 @@
   font-size: var(--text-base);
   line-height: 1.62;
   color: var(--text-body);
-  max-width: 86ch;
   word-break: keep-all;
   overflow-wrap: break-word;
 }
@@ -2056,6 +2119,7 @@ dialog.palette-dialog {
   }
 
   .topbar-sep,
+  .topbar-branch-flow,
   .repo-title,
   .pr-switcher-repo,
   .pr-switcher-slash,
@@ -3199,6 +3263,49 @@ dialog.palette-dialog {
   color: var(--text-primary);
 }
 
+dialog.source-dialog.settings-dialog {
+  width: min(620px, 94vw);
+}
+
+.settings-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-shortcut-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.settings-shortcut-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.settings-shortcut-item kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  flex-shrink: 0;
+}
+
 .rail-kbd-hint {
   display: flex;
   align-items: center;
@@ -3273,6 +3380,10 @@ dialog.palette-dialog {
 
   .rail-footer-actions {
     width: 100%;
+  }
+
+  .settings-shortcut-list {
+    grid-template-columns: 1fr;
   }
 
   .hunk-header {
