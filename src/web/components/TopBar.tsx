@@ -9,7 +9,6 @@ import {
   RowsIcon,
   SearchIcon,
   SlidersIcon,
-  SyncIcon,
   ThreeBarsIcon,
 } from '@primer/octicons-react';
 import { ICON_SIZE } from './ui';
@@ -22,7 +21,6 @@ interface TopBarProps {
   commentCount: number;
   deltaCount: number;
   deltaOnly: boolean;
-  analyzingLabel?: string | null;
   switchingTargetLabel?: string | null;
   onChangeTheme: (theme: ThemeId) => void;
   onChangeViewMode: (mode: ViewMode) => void;
@@ -32,6 +30,8 @@ interface TopBarProps {
   onOpenSubmitDialog: () => void;
   onOpenPrStatusDialog: () => void;
   onToggleMobileRail: () => void;
+  mobileRailTriggerRef: React.Ref<HTMLButtonElement>;
+  mobileRailOpen: boolean;
 }
 
 const THEMES: Array<{ id: ThemeId; label: string; swatch: string }> = [
@@ -49,7 +49,6 @@ export function TopBar({
   commentCount,
   deltaCount,
   deltaOnly,
-  analyzingLabel,
   switchingTargetLabel,
   onChangeTheme,
   onChangeViewMode,
@@ -59,6 +58,8 @@ export function TopBar({
   onOpenSubmitDialog,
   onOpenPrStatusDialog,
   onToggleMobileRail,
+  mobileRailTriggerRef,
+  mobileRailOpen,
 }: TopBarProps) {
   const [displayMenuOpen, setDisplayMenuOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -98,7 +99,10 @@ export function TopBar({
       <div className="topbar-left">
         <button
           type="button"
+          ref={mobileRailTriggerRef}
           className="mobile-menu-btn"
+          aria-controls="review-navigation"
+          aria-expanded={mobileRailOpen}
           aria-label="기능 목록 열기"
           onClick={onToggleMobileRail}
         >
@@ -141,12 +145,6 @@ export function TopBar({
           </div>
         )}
 
-        {analyzingLabel && (
-          <span className="analyzing-pill" role="status" aria-live="polite">
-            <SyncIcon size={ICON_SIZE.xs} className="spin" />
-            <span>{analyzingLabel}</span>
-          </span>
-        )}
       </div>
 
       <div className="topbar-right">

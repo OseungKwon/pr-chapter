@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import type {
+  AnalyzeProgressEvent,
   AppSettings,
   EnvironmentInfo,
   MergeMethod,
@@ -17,7 +18,7 @@ import { createDemoSession } from './demoData.js';
 import { describeGithubCliError, execGh } from './githubCli.js';
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
-import { buildReviewSession } from './aiGrouper.js';
+import { buildReviewSession, type AnalyzeProgressCallback } from './aiGrouper.js';
 import { readFileContextLines } from './fileContext.js';
 import { submitPrReview } from './reviewSubmitter.js';
 import { writeSeenSnapshot } from './cacheStore.js';
@@ -239,6 +240,7 @@ export async function startViewerServer(
 ): Promise<{ url: string; close: () => Promise<void> }> {
   let activeCwd = options.cwd;
   let currentSession = options.initialSession;
+  let latestAnalysis = 0;
   const webDistDir = path.resolve(__dirname, '../web');
 
   const server = http.createServer(async (req, res) => {
@@ -498,84 +500,133 @@ export async function startViewerServer(
       return;
     }
 
-    if (reqUrl.pathname === '/api/reanalyze' && req.method === 'POST') {
-      try {
-        const body = await readJsonBody(req);
-        const savedSettings = await readSettings();
-        const source = (body.source as string | undefined) ?? 'current';
-        const engine =
-          (body.engine as AppSettings['defaultEngine'] | undefined) ?? savedSettings.defaultEngine;
-        const model =
-          typeof body.model === 'string' ? body.model.trim() : savedSettings.model;
-        const reasoningEffort =
-          (body.reasoningEffort as ReasoningEffort | undefined) ?? savedSettings.reasoningEffort;
-        const noCache =
-          typeof body.noCache === 'boolean' ? body.noCache : !savedSettings.useCache;
+    const buildReanalyzedSession = async (
+      body: Record<string, unknown>,
+      previousSession: ReviewSession,
+      cwd: string,
+      onProgress?: AnalyzeProgressCallback,
+    ): Promise<ReviewSession> => {
+      const savedSettings = await readSettings();
+      const source = (body.source as string | undefined) ?? 'current';
+      const engine =
+        (body.engine as AppSettings['defaultEngine'] | undefined) ?? savedSettings.defaultEngine;
+      const model =
+        typeof body.model === 'string' ? body.model.trim() : savedSettings.model;
+      const reasoningEffort =
+        (body.reasoningEffort as ReasoningEffort | undefined) ?? savedSettings.reasoningEffort;
+      const noCache =
+        typeof body.noCache === 'boolean' ? body.noCache : !savedSettings.useCache;
 
-        if (source === 'demo') {
-          currentSession = await createDemoSession();
-          sendJson(res, 200, currentSession);
-          return;
+      if (source === 'demo') {
+        onProgress?.({ stage: 'fetch', label: '샘플 PR 불러오는 중' });
+        return createDemoSession();
+      }
+
+      if (source === 'pr') {
+        const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';
+        if (!prRef) {
+          throw new Error('PR 번호 또는 URL을 입력하거나 목록에서 선택하세요.');
         }
-
-        if (source === 'pr') {
-          const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';
-          if (!prRef) {
-            sendJson(res, 400, { error: 'PR 번호 또는 URL을 입력하거나 목록에서 선택하세요.' });
-            return;
-          }
-          const loaded = await loadGithubPrDiff(prRef, activeCwd);
-          const hunks = parseUnifiedDiff(loaded.rawDiff);
-          currentSession = await buildReviewSession({
-            hunks,
-            meta: loaded.meta,
-            preferredEngine: engine,
-            model,
-            reasoningEffort,
-            cwd: activeCwd,
-            headSha: loaded.headSha,
-            noCache,
-          });
-          sendJson(res, 200, currentSession);
-          return;
-        }
-
-        if (source === 'git') {
-          const base = typeof body.base === 'string' && body.base.trim() ? body.base.trim() : undefined;
-          const loaded = await loadLocalGitDiff(activeCwd, { base });
-          const hunks = parseUnifiedDiff(loaded.rawDiff);
-          if (hunks.length === 0) {
-            sendJson(res, 400, {
-              error: '비교할 로컬 git 변경 내역이 없습니다. 기준 브랜치를 지정하거나 GitHub PR을 선택하세요.',
-            });
-            return;
-          }
-          currentSession = await buildReviewSession({
-            hunks,
-            meta: loaded.meta,
-            preferredEngine: engine,
-            model,
-            reasoningEffort,
-            cwd: activeCwd,
-            headSha: loaded.headSha,
-            noCache,
-          });
-          sendJson(res, 200, currentSession);
-          return;
-        }
-
-        const existingHunks = Object.values(currentSession.hunks);
-        currentSession = await buildReviewSession({
-          hunks: existingHunks,
-          meta: currentSession.meta,
+        onProgress?.({ stage: 'fetch', label: `PR ${prRef} diff 불러오는 중` });
+        const loaded = await loadGithubPrDiff(prRef, cwd);
+        const hunks = parseUnifiedDiff(loaded.rawDiff);
+        return buildReviewSession({
+          hunks,
+          meta: loaded.meta,
           preferredEngine: engine,
           model,
           reasoningEffort,
-          cwd: options.cwd,
-          headSha: currentSession.headSha,
+          cwd,
+          headSha: loaded.headSha,
           noCache,
+          onProgress,
         });
-        sendJson(res, 200, currentSession);
+      }
+
+      if (source === 'git') {
+        const base =
+          typeof body.base === 'string' && body.base.trim() ? body.base.trim() : undefined;
+        onProgress?.({
+          stage: 'fetch',
+          label: base ? `${base} 기준 git diff 불러오는 중` : '로컬 git diff 불러오는 중',
+        });
+        const loaded = await loadLocalGitDiff(cwd, { base });
+        const hunks = parseUnifiedDiff(loaded.rawDiff);
+        if (hunks.length === 0) {
+          throw new Error(
+            '비교할 로컬 git 변경 내역이 없습니다. 기준 브랜치를 지정하거나 GitHub PR을 선택하세요.',
+          );
+        }
+        return buildReviewSession({
+          hunks,
+          meta: loaded.meta,
+          preferredEngine: engine,
+          model,
+          reasoningEffort,
+          cwd,
+          headSha: loaded.headSha,
+          noCache,
+          onProgress,
+        });
+      }
+
+      const existingHunks = Object.values(previousSession.hunks);
+      return buildReviewSession({
+        hunks: existingHunks,
+        meta: previousSession.meta,
+        preferredEngine: engine,
+        model,
+        reasoningEffort,
+        cwd,
+        headSha: previousSession.headSha,
+        noCache,
+        onProgress,
+      });
+    };
+
+    const executeReanalyze = async (
+      body: Record<string, unknown>,
+      onProgress?: AnalyzeProgressCallback,
+    ): Promise<ReviewSession> => {
+      const analysis = ++latestAnalysis;
+      const next = await buildReanalyzedSession(body, currentSession, activeCwd, onProgress);
+      if (analysis === latestAnalysis) currentSession = next;
+      return next;
+    };
+
+    if (reqUrl.pathname === '/api/reanalyze/stream' && req.method === 'POST') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      const sendEvent = (event: AnalyzeProgressEvent) => {
+        if (!res.destroyed && !res.writableEnded) {
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+        }
+      };
+      try {
+        const body = await readJsonBody(req);
+        const session = await executeReanalyze(body, (p) => {
+          sendEvent({ type: 'progress', ...p });
+        });
+        sendEvent({ type: 'done', session });
+      } catch (err) {
+        sendEvent({
+          type: 'error',
+          error: err instanceof Error ? err.message : '변경 내역을 불러오지 못했습니다.',
+        });
+      } finally {
+        if (!res.destroyed && !res.writableEnded) res.end();
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/reanalyze' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const session = await executeReanalyze(body);
+        sendJson(res, 200, session);
       } catch (err) {
         sendJson(res, 400, {
           error: err instanceof Error ? err.message : '변경 내역을 불러오지 못했습니다.',

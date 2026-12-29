@@ -98,6 +98,21 @@ export function HunkCard({
   onDeleteComment,
   onExpandContext,
 }: HunkCardProps) {
+  const diffScrollRef = useRef<HTMLDivElement>(null);
+  const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
+
+  useEffect(() => {
+    const scrollArea = diffScrollRef.current;
+    const table = scrollArea?.querySelector('table');
+    if (!scrollArea || !table) return;
+    const measure = () => setHasHorizontalOverflow(scrollArea.scrollWidth > scrollArea.clientWidth + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(scrollArea);
+    observer.observe(table);
+    measure();
+    return () => observer.disconnect();
+  }, [viewMode]);
+
   const [copied, setCopied] = useState(false);
   const [callersOpen, setCallersOpen] = useState(false);
   const [composerRange, setComposerRange] = useState<CommentRange | null>(null);
@@ -355,6 +370,13 @@ export function HunkCard({
         </div>
 
         <div className="hunk-right">
+          <span className={`layer-text layer-text-${hunk.layer}`}>
+            {hunk.isNoise && hunk.noiseReason ? hunk.noiseReason : LAYER_LABEL[hunk.layer]}
+          </span>
+          <span className="hunk-delta">
+            <span className="stat-add">+{hunk.additions}</span>
+            <span className="stat-del">-{hunk.deletions}</span>
+          </span>
           {isDeltaChanged && (
             <span className="delta-inline">
               <span className="delta-dot" aria-hidden="true" />새 변경
@@ -372,13 +394,6 @@ export function HunkCard({
               <span>외부 호출부 {hunk.externalCallers.length}</span>
             </button>
           )}
-          <span className={`layer-text layer-text-${hunk.layer}`}>
-            {hunk.isNoise && hunk.noiseReason ? hunk.noiseReason : LAYER_LABEL[hunk.layer]}
-          </span>
-          <span className="hunk-delta">
-            <span className="stat-add">+{hunk.additions}</span>
-            <span className="stat-del">-{hunk.deletions}</span>
-          </span>
           <span className="hunk-actions">
             {editorHref && (
               <a
@@ -480,8 +495,18 @@ export function HunkCard({
         </button>
       )}
 
+      {hasHorizontalOverflow && (
+        <div className="diff-overflow-hint" aria-hidden="true">
+          <ArrowRightIcon size={ICON_SIZE.xs} />
+          가로로 스크롤해 코드 더 보기
+        </div>
+      )}
       <div
+        ref={diffScrollRef}
         className="diff-scroll"
+        tabIndex={hasHorizontalOverflow ? 0 : undefined}
+        role={hasHorizontalOverflow ? 'region' : undefined}
+        aria-label={hasHorizontalOverflow ? `${hunk.filePath} 변경 코드, 가로 스크롤 가능` : undefined}
         onMouseOver={(e) => {
           const el = (e.target as HTMLElement | null)?.closest('.syn-symbol-hint') as HTMLElement | null;
           if (!el) return;

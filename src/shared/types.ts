@@ -228,6 +228,19 @@ export interface AppSettings {
   useCache: boolean;
 }
 
+export type AnalyzeStageId = 'fetch' | 'parse' | 'cache' | 'ai' | 'validate';
+
+export interface AnalyzeProgressEvent {
+  type: 'progress' | 'done' | 'error';
+  stage?: AnalyzeStageId;
+  label?: string;
+  detail?: string;
+  receivedBytes?: number;
+  logChunk?: string;
+  session?: ReviewSession;
+  error?: string;
+}
+
 export interface EnvironmentInfo {
   cwd: string;
   repoName: string;

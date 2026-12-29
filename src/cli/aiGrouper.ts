@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import crypto from 'node:crypto';
 import type {
   AiEngineId,
+  AnalyzeStageId,
   CoverageReport,
   DiffHunk,
   FeatureGroup,
@@ -11,6 +12,14 @@ import type {
   ReasoningEffort,
   ReviewSession,
 } from '../shared/types.js';
+
+export type AnalyzeProgressCallback = (event: {
+  stage: AnalyzeStageId;
+  label: string;
+  detail?: string;
+  receivedBytes?: number;
+  logChunk?: string;
+}) => void;
 import {
   computeDiffHash,
   computeHunkFingerprint,
@@ -155,7 +164,7 @@ function runCliSubprocess(
   engine: 'agy' | 'claude' | 'gemini' | 'codex',
   prompt: string,
   cwd: string,
-  options?: { model?: string; reasoningEffort?: ReasoningEffort },
+  options?: { model?: string; reasoningEffort?: ReasoningEffort; onProgress?: AnalyzeProgressCallback },
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const useStdin = engine === 'claude' || engine === 'codex';
@@ -198,6 +207,25 @@ function runCliSubprocess(
 
     let stdout = '';
     let stderr = '';
+    let receivedBytes = 0;
+    let lastEmitAt = 0;
+    const emitChunk = (streamLabel: 'stdout' | 'stderr', chunk: Buffer) => {
+      receivedBytes += chunk.byteLength;
+      if (!options?.onProgress) return;
+      const now = Date.now();
+      const text = chunk.toString('utf8').replace(/\r/g, '\n').trim();
+      const snippet = text.length > 240 ? text.slice(-240) : text;
+      if (now - lastEmitAt < 180 && !snippet) return;
+      lastEmitAt = now;
+      options.onProgress({
+        stage: 'ai',
+        label: `${engine} CLI 응답 수신 중`,
+        detail: `${(receivedBytes / 1024).toFixed(1)} KB 수신`,
+        receivedBytes,
+        logChunk: snippet ? `[${streamLabel}] ${snippet}` : undefined,
+      });
+    };
+
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
       reject(new Error(`${engine} CLI timed out after 90s`));
@@ -205,9 +233,11 @@ function runCliSubprocess(
 
     child.stdout?.on('data', (chunk: Buffer) => {
       stdout += chunk.toString('utf8');
+      emitChunk('stdout', chunk);
     });
     child.stderr?.on('data', (chunk: Buffer) => {
       stderr += chunk.toString('utf8');
+      emitChunk('stderr', chunk);
     });
     child.on('error', (err) => {
       clearTimeout(timer);
@@ -414,8 +444,15 @@ export async function buildReviewSession(params: {
   cwd: string;
   headSha?: string;
   noCache?: boolean;
+  onProgress?: AnalyzeProgressCallback;
 }): Promise<ReviewSession> {
-  const { hunks, meta, preferredEngine, model, reasoningEffort, cwd, headSha, noCache } = params;
+  const { hunks, meta, preferredEngine, model, reasoningEffort, cwd, headSha, noCache, onProgress } = params;
+  const uniqueFiles = new Set(hunks.map((h) => h.filePath)).size;
+  onProgress?.({
+    stage: 'parse',
+    label: '심볼 그래프 · 호출부 분석 중',
+    detail: `${uniqueFiles}개 파일 · ${hunks.length}개 hunk`,
+  });
   const availableCliEngines = await detectAvailableCliEngines();
   const symbolGraph = buildSymbolGraph(hunks);
   const withSymbols = hunks.map((h) => ({
@@ -463,8 +500,10 @@ export async function buildReviewSession(params: {
   const cacheEngineKey = targetCli ?? 'heuristic';
 
   if (!noCache && enrichedHunks.length > 0) {
+    onProgress?.({ stage: 'cache', label: '로컬 분석 캐시 확인 중' });
     const cachedSession = await readCachedSession(cwd, diffHash, cacheEngineKey);
     if (cachedSession) {
+      onProgress?.({ stage: 'cache', label: '캐시 적중', detail: '이전 분석 결과 불러옴' });
       const mergedHunks: Record<string, DiffHunk> = {};
       for (const h of enrichedHunks) mergedHunks[h.id] = h;
       const groupsWithRisk = attachRiskSignals(cachedSession.groups, mergedHunks);
@@ -496,7 +535,21 @@ export async function buildReviewSession(params: {
         symbolGraph.edges,
         symbolGraph.hunkSymbols,
       );
-      const raw = await runCliSubprocess(targetCli, prompt, cwd, { model, reasoningEffort });
+      onProgress?.({
+        stage: 'ai',
+        label: `${targetCli} CLI 실행 중`,
+        detail: `${nonNoiseHunks.length}개 핵심 hunk · 최대 90s`,
+        receivedBytes: 0,
+      });
+      const raw = await runCliSubprocess(targetCli, prompt, cwd, {
+        model,
+        reasoningEffort,
+        onProgress,
+      });
+      onProgress?.({
+        stage: 'validate',
+        label: '응답 검증 및 누락 hunk 매핑 중',
+      });
       const extracted = extractJsonResponse(raw);
       if (extracted?.groups) {
         chosenEngine = targetCli;
@@ -524,7 +577,7 @@ export async function buildReviewSession(params: {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.toLowerCase().includes('timed out')) {
-        aiFallbackReason = `${targetCli} CLI 응답 시간 초과 (45s)`;
+        aiFallbackReason = `${targetCli} CLI 응답 시간 초과 (90s)`;
       } else {
         const short = msg.replace(/\s+/g, ' ').trim().slice(0, 90);
         aiFallbackReason = short ? `${targetCli} CLI 실패: ${short}` : `${targetCli} CLI 실행 실패`;
@@ -534,6 +587,10 @@ export async function buildReviewSession(params: {
 
   if (groups.length === 0) {
     chosenEngine = 'heuristic';
+    onProgress?.({
+      stage: 'validate',
+      label: '규칙 기반 그룹핑 및 매핑 중',
+    });
     groups = groupHeuristically(nonNoiseHunks);
   }
 

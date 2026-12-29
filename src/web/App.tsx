@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SyncIcon } from '@primer/octicons-react';
 import type {
+  AnalyzeProgressEvent,
   AppSettings,
   CommentSide,
   DiffHunk,
@@ -12,6 +12,7 @@ import type {
   ThemeId,
   ViewMode,
 } from '../shared/types';
+
 import {
   loadComments,
   loadSavedTheme,
@@ -31,6 +32,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { ReviewSubmitDialog } from './components/ReviewSubmitDialog';
 import { PrStatusDialog } from './components/PrStatusDialog';
 import { OVERVIEW_GROUP_ID, PrOverview } from './components/PrOverview';
+import { AnalyzeProgress, type AnalyzeProgressState } from './components/AnalyzeProgress';
 
 export function App() {
   const [session, setSession] = useState<ReviewSession | null>(null);
@@ -56,17 +58,23 @@ export function App() {
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [prStatusOpen, setPrStatusOpen] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const mobileRailTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeMobileRail = useCallback(() => {
+    setMobileRailOpen(false);
+    requestAnimationFrame(() => {
+      if (!document.querySelector('dialog[open]')) {
+        mobileRailTriggerRef.current?.focus({ preventScroll: true });
+      }
+    });
+  }, []);
   const [deltaOnly, setDeltaOnly] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(
     () => typeof window !== 'undefined' && window.innerWidth <= 960,
   );
-  const [analyzingState, setAnalyzingState] = useState<{
-    label: string;
-    targetLabel: string;
-    mode: 'switch' | 'reanalyze';
-  } | null>(null);
-  const [analyzingSec, setAnalyzingSec] = useState(0);
+  const [analyzingState, setAnalyzingState] = useState<AnalyzeProgressState | null>(null);
+  const [analyzingNow, setAnalyzingNow] = useState(0);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const analyzeRequestRef = useRef<AbortController | null>(null);
   const lastAnalyzeRef = useRef<{
     source: 'current' | 'pr' | 'git' | 'demo';
     prRef?: string;
@@ -77,15 +85,15 @@ export function App() {
     noCache?: boolean;
   } | null>(null);
   const readingScrollRef = useRef<HTMLDivElement | null>(null);
+  const analyzingStartedAt = analyzingState?.startedAt;
+  const isSwitching = analyzingState?.mode === 'switch';
+  const switchingTargetLabel = isSwitching ? analyzingState.targetLabel : null;
 
   useEffect(() => {
-    if (!analyzingState) {
-      setAnalyzingSec(0);
-      return;
-    }
-    const timer = window.setInterval(() => setAnalyzingSec((s) => s + 1), 1000);
+    if (analyzingStartedAt === undefined) return;
+    const timer = window.setInterval(() => setAnalyzingNow(performance.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [analyzingState]);
+  }, [analyzingStartedAt]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -98,13 +106,20 @@ export function App() {
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 960px)');
-    const sync = () => setIsMobileViewport(mq.matches);
+    const sync = () => {
+      setIsMobileViewport(mq.matches);
+      if (!mq.matches) setMobileRailOpen(false);
+    };
     sync();
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
   }, []);
 
   useEffect(() => {
+    if (switchingTargetLabel) {
+      document.title = `${switchingTargetLabel} 분석 중 · pr-chapter`;
+      return;
+    }
     if (!session) {
       document.title = 'pr-chapter';
       return;
@@ -114,7 +129,7 @@ export function App() {
         ? `#${session.meta.prNumber} `
         : '';
     document.title = `${prefix}${session.meta.title} · pr-chapter`;
-  }, [session]);
+  }, [session, switchingTargetLabel]);
 
   const applySession = useCallback((next: ReviewSession) => {
     setSession(next);
@@ -321,7 +336,7 @@ export function App() {
 
   // Global keyboard shortcuts
   useEffect(() => {
-    if (!session) return;
+    if (!session || isSwitching || mobileRailOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
@@ -364,6 +379,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     session,
+    isSwitching,
+    mobileRailOpen,
     activeGroup,
     sourceDialogOpen,
     settingsDialogOpen,
@@ -402,17 +419,6 @@ export function App() {
     };
     lastAnalyzeRef.current = resolvedPayload;
     setAnalyzeError(null);
-    const labelMap: Record<string, string> = {
-      auto: 'AI 분석 중',
-      agy: 'Antigravity CLI 분석 중',
-      claude: 'Claude CLI 분석 중',
-      gemini: 'Gemini CLI 분석 중',
-      codex: 'Codex CLI 분석 중',
-      none: '규칙 기반 분류 중',
-    };
-    const label =
-      payload.source === 'demo' ? '샘플 PR 불러오는 중' : labelMap[resolvedEngine] ?? '분석 중';
-
     let mode: 'switch' | 'reanalyze' = 'reanalyze';
     let targetLabel = session?.meta.title ?? '현재 변경 내역';
 
@@ -427,7 +433,8 @@ export function App() {
         numMatch !== null &&
         String(session.meta.prNumber) === numMatch[1];
       mode = isSamePr ? 'reanalyze' : 'switch';
-      targetLabel = numMatch ? `PR #${numMatch[1]}` : 'GitHub PR';
+      const prNumber = numMatch?.[1] ?? ref.match(/\/pull\/(\d+)\/?(?:[?#].*)?$/)?.[1];
+      targetLabel = prNumber ? `PR #${prNumber}` : 'GitHub PR';
     } else if (payload.source === 'git') {
       const base = (payload.base ?? '').trim();
       const isSameGit = session?.meta.kind === 'git-diff' && !base;
@@ -435,23 +442,109 @@ export function App() {
       targetLabel = base ? `${base} 기준 diff` : '로컬 git diff';
     }
 
-    setAnalyzingState({ label, targetLabel, mode });
+    analyzeRequestRef.current?.abort();
+    const request = new AbortController();
+    analyzeRequestRef.current = request;
+    if (mode === 'switch') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      setMobileRailOpen(false);
+      setPaletteOpen(false);
+      setSubmitDialogOpen(false);
+      setPrStatusOpen(false);
+    }
+    const startedAt = performance.now();
+    setAnalyzingNow(startedAt);
+    setAnalyzingState({
+      targetLabel,
+      mode,
+      stage: payload.source === 'current' ? 'parse' : 'fetch',
+      completedStages: [],
+      startedAt,
+      stageStartedAt: startedAt,
+      receivedBytes: 0,
+      logs: [],
+    });
     try {
-      const res = await fetch('/api/reanalyze', {
+      const res = await fetch('/api/reanalyze/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(resolvedPayload),
+        signal: request.signal,
       });
-      const data = (await res.json()) as ReviewSession & { error?: string };
-      if (!res.ok) {
-        throw new Error(data.error ?? '재분석에 실패했습니다.');
+      if (!res.ok || !res.body) {
+        throw new Error('재분석 스트림 연결에 실패했습니다.');
       }
-      applySession(data);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let finalSession: ReviewSession | null = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (request.signal.aborted) return;
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() ?? '';
+
+        for (const rawEvent of parts) {
+          const line = rawEvent
+            .split('\n')
+            .find((l) => l.startsWith('data:'));
+          if (!line) continue;
+          const jsonText = line.slice(5).trim();
+          if (!jsonText) continue;
+          const evt = JSON.parse(jsonText) as AnalyzeProgressEvent;
+
+          if (evt.type === 'progress') {
+            const receivedAt = performance.now();
+            setAnalyzingState((prev) => {
+              if (!prev || prev.startedAt !== startedAt) return prev;
+              const stage = evt.stage ?? prev.stage;
+              const stageChanged = stage !== prev.stage;
+              const nextLogs = evt.logChunk
+                ? [...prev.logs.slice(-39), evt.logChunk]
+                : prev.logs;
+              return {
+                ...prev,
+                stage,
+                completedStages: stageChanged ? [...prev.completedStages, prev.stage] : prev.completedStages,
+                stageStartedAt: stageChanged ? receivedAt : prev.stageStartedAt,
+                label: evt.label ?? (stageChanged ? undefined : prev.label),
+                detail: evt.detail ?? (stageChanged ? undefined : prev.detail),
+                receivedBytes:
+                  typeof evt.receivedBytes === 'number' ? evt.receivedBytes : prev.receivedBytes,
+                logs: nextLogs,
+              };
+            });
+          } else if (evt.type === 'done' && evt.session) {
+            finalSession = evt.session;
+          } else if (evt.type === 'error') {
+            throw new Error(evt.error ?? '재분석에 실패했습니다.');
+          }
+        }
+      }
+
+      if (!finalSession) {
+        throw new Error('분석 결과를 받지 못했습니다.');
+      }
+      applySession(finalSession);
     } catch (err) {
-      setAnalyzeError(err instanceof Error ? err.message : '재분석에 실패했습니다.');
+      if (!request.signal.aborted) {
+        const message = err instanceof Error ? err.message : '재분석에 실패했습니다.';
+        setAnalyzeError(`${targetLabel} 분석 실패. ${message}`);
+      }
     } finally {
-      setAnalyzingState(null);
+      if (analyzeRequestRef.current === request) {
+        analyzeRequestRef.current = null;
+        setAnalyzingState(null);
+      }
     }
+  };
+
+  const handleRetryAnalysis = () => {
+    const lastRequest = lastAnalyzeRef.current;
+    if (lastRequest) void handleReanalyze(lastRequest);
   };
 
   const handleRetryAi = () => {
@@ -476,6 +569,7 @@ export function App() {
       throw new Error(data.error ?? '저장소 경로를 변경하지 못했습니다.');
     }
     setEnvInfo(data);
+    setEnvError(null);
     return data;
   };
 
@@ -566,26 +660,25 @@ export function App() {
     }
   };
 
-  const isSwitching = analyzingState?.mode === 'switch';
   const isReanalyzing = analyzingState?.mode === 'reanalyze';
-  const switchingTargetLabel = isSwitching ? analyzingState.targetLabel : null;
   const effectiveViewMode: ViewMode = isMobileViewport ? 'unified' : viewMode;
 
   return (
-    <div className={`workbench${isSwitching ? ' is-switching' : ''}`}>
+    <div className="workbench">
       <SidebarRail
         session={session}
         activeGroupId={isOverviewActive ? OVERVIEW_GROUP_ID : activeGroup.id}
-        mobileOpen={mobileRailOpen}
+        mobileOpen={mobileRailOpen && isMobileViewport}
+        isMobileViewport={isMobileViewport}
         switchingTargetLabel={switchingTargetLabel}
         onSelectGroup={handleSelectGroup}
-        onCloseMobile={() => setMobileRailOpen(false)}
+        onCloseMobile={closeMobileRail}
         onRetryAi={handleRetryAi}
         onOpenSettingsDialog={() => setSettingsDialogOpen(true)}
         onOpenPrStatusDialog={() => setPrStatusOpen(true)}
       />
 
-      <div className="main-pane">
+      <div className="main-pane" inert={isMobileViewport && mobileRailOpen}>
         <TopBar
           session={session}
           theme={theme}
@@ -593,7 +686,6 @@ export function App() {
           commentCount={comments.length}
           deltaCount={deltaHunkSet.size}
           deltaOnly={deltaOnly}
-          analyzingLabel={analyzingState ? `${analyzingState.label} · ${analyzingSec}s` : null}
           switchingTargetLabel={switchingTargetLabel}
           onChangeTheme={setTheme}
           onChangeViewMode={setViewMode}
@@ -602,16 +694,31 @@ export function App() {
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenSubmitDialog={() => setSubmitDialogOpen(true)}
           onOpenPrStatusDialog={() => setPrStatusOpen(true)}
+          mobileRailTriggerRef={mobileRailTriggerRef}
+          mobileRailOpen={isMobileViewport && mobileRailOpen}
           onToggleMobileRail={() => setMobileRailOpen((v) => !v)}
         />
 
         <main className="reading-scroll" ref={readingScrollRef}>
-          {isSwitching && analyzingState ? (
-            <div className="analyzing-stage" role="status" aria-live="polite">
-              <SyncIcon size={18} className="spin analyzing-stage-icon" />
-              <div className="analyzing-stage-title">{analyzingState.targetLabel} 분석 중</div>
-              <div className="analyzing-stage-sub">
-                {analyzingState.label} · {analyzingSec}s
+          {analyzingState && <AnalyzeProgress progress={analyzingState} now={analyzingNow} />}
+          {isSwitching ? (
+            <div className="reading-inner review-skeleton" aria-hidden="true">
+              <div className="review-skeleton-brief">
+                <span className="skeleton-line" />
+                <span className="skeleton-line" />
+                <span className="skeleton-line" />
+              </div>
+              <div className="review-skeleton-diff">
+                <div className="review-skeleton-file">
+                  <span className="skeleton-line" />
+                </div>
+                <div className="review-skeleton-code">
+                  <span className="skeleton-line" />
+                  <span className="skeleton-line" />
+                  <span className="skeleton-line" />
+                  <span className="skeleton-line" />
+                  <span className="skeleton-line" />
+                </div>
               </div>
             </div>
           ) : (
@@ -644,7 +751,7 @@ export function App() {
               <div className="error-banner inline-error-bar" role="alert">
                 <span>{analyzeError}</span>
                 <div className="inline-error-actions">
-                  <button type="button" className="rail-inline-btn" onClick={handleRetryAi}>
+                  <button type="button" className="rail-inline-btn" onClick={handleRetryAnalysis}>
                     재시도
                   </button>
                   <button

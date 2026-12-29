@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertIcon,
+  ChevronRightIcon,
   FileCodeIcon,
-  FileIcon,
   FilterIcon,
   GearIcon,
   GitMergeIcon,
   SyncIcon,
+  XIcon,
 } from '@primer/octicons-react';
 import { ICON_SIZE } from './ui';
 import { OVERVIEW_GROUP_ID } from './PrOverview';
@@ -32,6 +33,7 @@ interface SidebarRailProps {
   session: ReviewSession;
   activeGroupId: string;
   mobileOpen: boolean;
+  isMobileViewport: boolean;
   switchingTargetLabel?: string | null;
   onSelectGroup: (id: string, hunkId?: string) => void;
   onCloseMobile: () => void;
@@ -44,6 +46,7 @@ export function SidebarRail({
   session,
   activeGroupId,
   mobileOpen,
+  isMobileViewport,
   switchingTargetLabel,
   onSelectGroup,
   onCloseMobile,
@@ -53,6 +56,13 @@ export function SidebarRail({
 }: SidebarRailProps) {
   const [railMode, setRailMode] = useState<'feature' | 'file'>('feature');
   const [showErrorDetail, setShowErrorDetail] = useState(false);
+  const coverageId = useId();
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const railRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (mobileOpen) closeButtonRef.current?.focus();
+  }, [mobileOpen]);
 
   const featureGroups = session.groups.filter((g) => g.kind === 'feature');
   const noiseGroups = session.groups.filter((g) => g.kind === 'noise');
@@ -64,6 +74,19 @@ export function SidebarRail({
     session.coverage.totalHunks === 0
       ? 100
       : Math.round((session.coverage.mappedHunks / session.coverage.totalHunks) * 100);
+  const isOverviewActive = activeGroupId === OVERVIEW_GROUP_ID;
+  const coverageSummary = (
+    <span className="coverage-line" id={coverageId}>
+      <span className="coverage-main">
+        <strong>{session.coverage.mappedHunks}/{session.coverage.totalHunks}</strong>{' '}
+        hunks · 매핑 <span className="coverage-pct">{coveragePct}%</span>
+      </span>
+      <span className="coverage-delta">
+        <span className="stat-add">+{session.coverage.totalAdditions}</span>
+        <span className="stat-del">-{session.coverage.totalDeletions}</span>
+      </span>
+    </span>
+  );
 
   const fileEntries = useMemo(() => {
     const map = new Map<
@@ -121,7 +144,7 @@ export function SidebarRail({
         aria-current={isActive ? 'page' : undefined}
         onClick={() => {
           onSelectGroup(group.id);
-          onCloseMobile();
+          if (mobileOpen) onCloseMobile();
         }}
       >
         <div className="group-item-top">
@@ -151,11 +174,40 @@ export function SidebarRail({
   return (
     <>
       {mobileOpen && <div className="rail-backdrop" onClick={onCloseMobile} aria-hidden="true" />}
-      <aside className={`rail${mobileOpen ? ' open' : ''}`} aria-label="기능별 변경 목록">
+      <aside
+        id="review-navigation"
+        ref={railRef}
+        className={`rail${mobileOpen ? ' open' : ''}`}
+        aria-label="기능별 변경 목록"
+        role={mobileOpen ? 'dialog' : undefined}
+        aria-modal={mobileOpen || undefined}
+        inert={isMobileViewport && !mobileOpen}
+        onKeyDown={(event) => {
+          if (!mobileOpen) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            onCloseMobile();
+            return;
+          }
+          if (event.key !== 'Tab' || !railRef.current) return;
+          const controls = [...railRef.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+            .filter((button) => button.getClientRects().length > 0);
+          const boundary = event.shiftKey ? controls.at(0) : controls.at(-1);
+          if (document.activeElement !== boundary) return;
+          event.preventDefault();
+          (event.shiftKey ? controls.at(-1) : controls.at(0))?.focus();
+        }}
+      >
         <div className="rail-header">
           <div className="brand-row">
             <span className="brand-name">pr-chapter</span>
-            {!switchingTargetLabel && session.meta.isSynthetic && (
+            {mobileOpen && (
+              <button ref={closeButtonRef} type="button" className="icon-btn rail-close-btn"
+                aria-label="기능 목록 닫기" onClick={onCloseMobile}>
+                <XIcon size={ICON_SIZE.sm} />
+              </button>
+            )}
+            {!switchingTargetLabel && session.meta.isSynthetic && !mobileOpen && (
               <div className="brand-tags">
                 <span className="synthetic-pill">샘플</span>
               </div>
@@ -171,52 +223,43 @@ export function SidebarRail({
             <>
               <h2 className="pr-heading">{session.meta.title}</h2>
 
-              <div className="coverage-line" aria-label="변경 블록 매핑 현황">
-                <span className="coverage-main">
-                  <strong>
-                    {session.coverage.mappedHunks}/{session.coverage.totalHunks}
-                  </strong>{' '}
-                  hunks · <span className="coverage-pct">{coveragePct}%</span>
-                </span>
-                <span className="coverage-delta">
-                  <span className="stat-add">+{session.coverage.totalAdditions}</span>
-                  <span className="stat-del">-{session.coverage.totalDeletions}</span>
-                </span>
-              </div>
+              {showOverview ? (
+                <button
+                  type="button"
+                  className={`rail-overview-btn${isOverviewActive ? ' active' : ''}`}
+                  aria-label="PR 개요"
+                  aria-describedby={coverageId}
+                  aria-current={isOverviewActive ? 'page' : undefined}
+                  onClick={() => {
+                    onSelectGroup(OVERVIEW_GROUP_ID);
+                    if (mobileOpen) onCloseMobile();
+                  }}
+                >
+                  <span className="rail-overview-label">
+                    PR 개요
+                    <ChevronRightIcon size={ICON_SIZE.xs} aria-hidden="true" />
+                  </span>
+                  {coverageSummary}
+                </button>
+              ) : (
+                <div className="rail-coverage-summary">{coverageSummary}</div>
+              )}
             </>
           )}
         </div>
 
         {switchingTargetLabel ? (
-          <nav className="rail-list" aria-busy="true">
-            <div className="px-2 py-4 text-xs text-ink-faint">
-              변경 블록을 기능별로 묶는 중입니다...
-            </div>
-          </nav>
+          <div className="rail-list rail-skeleton" aria-hidden="true">
+            <span className="skeleton-line" />
+            <span className="skeleton-line" />
+            <span className="skeleton-line" />
+          </div>
         ) : (
           <>
-        {showOverview && (
-          <div className="rail-overview-wrap">
-            <button
-              type="button"
-              className={`rail-overview-btn${activeGroupId === OVERVIEW_GROUP_ID ? ' active' : ''}`}
-              aria-current={activeGroupId === OVERVIEW_GROUP_ID ? 'page' : undefined}
-              onClick={() => {
-                onSelectGroup(OVERVIEW_GROUP_ID);
-                onCloseMobile();
-              }}
-            >
-              <FileIcon size={ICON_SIZE.xs} className="shrink-0" />
-              <span>PR 개요</span>
-            </button>
-          </div>
-        )}
-
-        <div className="rail-tabs" role="tablist" aria-label="목록 보기 방식">
+        <div className="rail-tabs" role="group" aria-label="목록 보기 방식">
           <button
             type="button"
-            role="tab"
-            aria-selected={railMode === 'feature'}
+            aria-pressed={railMode === 'feature'}
             className={`rail-tab${railMode === 'feature' ? ' active' : ''}`}
             onClick={() => setRailMode('feature')}
           >
@@ -224,8 +267,7 @@ export function SidebarRail({
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={railMode === 'file'}
+            aria-pressed={railMode === 'file'}
             className={`rail-tab${railMode === 'file' ? ' active' : ''}`}
             onClick={() => setRailMode('file')}
           >
@@ -254,7 +296,7 @@ export function SidebarRail({
                   className={`file-item${activeGroupId === file.groupId ? ' in-active-group' : ''}`}
                   onClick={() => {
                     onSelectGroup(file.groupId, file.firstHunkId);
-                    onCloseMobile();
+                    if (mobileOpen) onCloseMobile();
                   }}
                 >
                   <div className="file-item-top">
@@ -316,12 +358,12 @@ export function SidebarRail({
 
           <div className="rail-footer-bar">
             <div className="rail-footer-actions">
-              {session.meta.kind === 'github-pr' && onOpenPrStatusDialog && (
+              {!switchingTargetLabel && session.meta.kind === 'github-pr' && onOpenPrStatusDialog && (
                 <button
                   type="button"
                   className="rail-util-btn rail-mobile-only"
                   onClick={() => {
-                    onCloseMobile();
+                    if (mobileOpen) onCloseMobile();
                     onOpenPrStatusDialog();
                   }}
                 >
@@ -335,7 +377,7 @@ export function SidebarRail({
                   className="rail-util-btn"
                   title="저장소 · AI · 단축키 설정"
                   onClick={() => {
-                    onCloseMobile();
+                    if (mobileOpen) onCloseMobile();
                     onOpenSettingsDialog();
                   }}
                 >
