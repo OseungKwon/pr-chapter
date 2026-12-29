@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SyncIcon } from '@primer/octicons-react';
 import type {
+  AppSettings,
   CommentSide,
   DiffHunk,
   DiffLine,
@@ -11,11 +13,9 @@ import type {
 } from '../shared/types';
 import {
   loadComments,
-  loadReviewedGroups,
   loadSavedTheme,
   loadViewMode,
   saveComments,
-  saveReviewedGroups,
   saveTheme,
   saveViewMode,
 } from './lib/storage';
@@ -25,9 +25,11 @@ import { FeatureBrief } from './components/FeatureBrief';
 import { HunkCard } from './components/HunkCard';
 import { CollapsibleDrawer } from './components/CollapsibleDrawer';
 import { SourceDialog } from './components/SourceDialog';
+import { SettingsDialog } from './components/SettingsDialog';
 import { CommandPalette } from './components/CommandPalette';
 import { ReviewSubmitDialog } from './components/ReviewSubmitDialog';
 import { PrStatusDialog } from './components/PrStatusDialog';
+import { OVERVIEW_GROUP_ID, PrOverview } from './components/PrOverview';
 
 export function App() {
   const [session, setSession] = useState<ReviewSession | null>(null);
@@ -37,34 +39,49 @@ export function App() {
   const [activeGroupId, setActiveGroupId] = useState<string>('');
   const [selectedLayer, setSelectedLayer] = useState<HunkLayer | 'all'>('all');
   const [testsOpen, setTestsOpen] = useState(false);
-  const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set());
   const [comments, setComments] = useState<InlineCommentDraft[]>([]);
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>({
+    defaultEngine: 'auto',
+    model: '',
+    reasoningEffort: 'default',
+    useCache: true,
+  });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [prStatusOpen, setPrStatusOpen] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [deltaOnly, setDeltaOnly] = useState(false);
-  const [analyzingEngine, setAnalyzingEngine] = useState<string | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth <= 960,
+  );
+  const [analyzingState, setAnalyzingState] = useState<{
+    label: string;
+    targetLabel: string;
+    mode: 'switch' | 'reanalyze';
+  } | null>(null);
   const [analyzingSec, setAnalyzingSec] = useState(0);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const lastAnalyzeRef = useRef<{
     source: 'current' | 'pr' | 'git' | 'demo';
     prRef?: string;
     base?: string;
-    engine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
-    noCache: boolean;
+    engine?: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
+    model?: string;
+    reasoningEffort?: AppSettings['reasoningEffort'];
+    noCache?: boolean;
   } | null>(null);
   const readingScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!analyzingEngine) {
+    if (!analyzingState) {
       setAnalyzingSec(0);
       return;
     }
     const timer = window.setInterval(() => setAnalyzingSec((s) => s + 1), 1000);
     return () => window.clearInterval(timer);
-  }, [analyzingEngine]);
+  }, [analyzingState]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -75,6 +92,26 @@ export function App() {
     saveViewMode(viewMode);
   }, [viewMode]);
 
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 960px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    if (!session) {
+      document.title = 'pr-chapter';
+      return;
+    }
+    const prefix =
+      session.meta.kind === 'github-pr' && session.meta.prNumber
+        ? `#${session.meta.prNumber} `
+        : '';
+    document.title = `${prefix}${session.meta.title} · pr-chapter`;
+  }, [session]);
+
   const applySession = useCallback((next: ReviewSession) => {
     setSession(next);
     const firstId = next.groups[0]?.id ?? '';
@@ -82,12 +119,22 @@ export function App() {
     setSelectedLayer('all');
     setTestsOpen(false);
     setDeltaOnly(false);
-    setReviewedIds(loadReviewedGroups(next.id));
     setComments(loadComments(next.diffHash || next.id));
   }, []);
 
   useEffect(() => {
     let active = true;
+    fetch('/api/settings')
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as AppSettings;
+      })
+      .then((data) => {
+        if (active && data) setSettings(data);
+      })
+      .catch(() => {
+        // fallback to default settings
+      });
     fetch('/api/session')
       .then(async (res) => {
         if (!res.ok) throw new Error(`세션을 불러오지 못했습니다 (${res.status})`);
@@ -105,6 +152,8 @@ export function App() {
       active = false;
     };
   }, [applySession]);
+
+  const isOverviewActive = activeGroupId === OVERVIEW_GROUP_ID;
 
   const activeGroup = useMemo(() => {
     if (!session) return null;
@@ -133,20 +182,6 @@ export function App() {
     },
     [session],
   );
-
-  const handleToggleReviewed = useCallback(() => {
-    if (!session || !activeGroup || activeGroup.kind !== 'feature') return;
-    setReviewedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(activeGroup.id)) {
-        next.delete(activeGroup.id);
-      } else {
-        next.add(activeGroup.id);
-      }
-      saveReviewedGroups(session.id, next);
-      return next;
-    });
-  }, [session, activeGroup]);
 
   const persistComments = useCallback(
     (updater: (prev: InlineCommentDraft[]) => InlineCommentDraft[]) => {
@@ -231,7 +266,10 @@ export function App() {
         end: String(end),
       });
       const res = await fetch(`/api/file-context?${qs.toString()}`);
-      if (!res.ok) return;
+      if (!res.ok) {
+        setAnalyzeError('주변 코드 컨텍스트를 불러오지 못했습니다.');
+        return;
+      }
       const data = (await res.json()) as { lines: DiffLine[]; totalLines: number };
       if (!data.lines || data.lines.length === 0) return;
 
@@ -269,7 +307,16 @@ export function App() {
         return;
       }
 
-      if (sourceDialogOpen || paletteOpen || submitDialogOpen || isInput) return;
+      if (
+        sourceDialogOpen ||
+        settingsDialogOpen ||
+        paletteOpen ||
+        submitDialogOpen ||
+        prStatusOpen ||
+        isInput
+      ) {
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const idx = session.groups.findIndex((g) => g.id === activeGroup?.id);
@@ -282,9 +329,6 @@ export function App() {
       } else if (e.key === 'k' && idx > 0) {
         e.preventDefault();
         handleSelectGroup(session.groups[idx - 1].id);
-      } else if (e.key === 'r') {
-        e.preventDefault();
-        handleToggleReviewed();
       } else if (e.key === 't') {
         e.preventDefault();
         setTestsOpen((v) => !v);
@@ -297,10 +341,11 @@ export function App() {
     session,
     activeGroup,
     sourceDialogOpen,
+    settingsDialogOpen,
     paletteOpen,
     submitDialogOpen,
+    prStatusOpen,
     handleSelectGroup,
-    handleToggleReviewed,
   ]);
 
   const handleMarkDeltaSeen = async () => {
@@ -315,10 +360,22 @@ export function App() {
     source: 'current' | 'pr' | 'git' | 'demo';
     prRef?: string;
     base?: string;
-    engine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
-    noCache: boolean;
+    engine?: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
+    model?: string;
+    reasoningEffort?: AppSettings['reasoningEffort'];
+    noCache?: boolean;
   }) => {
-    lastAnalyzeRef.current = payload;
+    const resolvedEngine = payload.engine ?? settings.defaultEngine;
+    const resolvedPayload = {
+      source: payload.source,
+      prRef: payload.prRef,
+      base: payload.base,
+      engine: resolvedEngine,
+      model: payload.model ?? settings.model,
+      reasoningEffort: payload.reasoningEffort ?? settings.reasoningEffort,
+      noCache: payload.noCache ?? !settings.useCache,
+    };
+    lastAnalyzeRef.current = resolvedPayload;
     setAnalyzeError(null);
     const labelMap: Record<string, string> = {
       auto: 'AI 분석 중',
@@ -328,14 +385,37 @@ export function App() {
       codex: 'Codex CLI 분석 중',
       none: '규칙 기반 분류 중',
     };
-    setAnalyzingEngine(
-      payload.source === 'demo' ? '샘플 PR 불러오는 중' : labelMap[payload.engine] ?? '분석 중',
-    );
+    const label =
+      payload.source === 'demo' ? '샘플 PR 불러오는 중' : labelMap[resolvedEngine] ?? '분석 중';
+
+    let mode: 'switch' | 'reanalyze' = 'reanalyze';
+    let targetLabel = session?.meta.title ?? '현재 변경 내역';
+
+    if (payload.source === 'demo') {
+      mode = session?.meta.kind === 'demo' ? 'reanalyze' : 'switch';
+      targetLabel = '샘플 데모 PR';
+    } else if (payload.source === 'pr') {
+      const ref = (payload.prRef ?? '').trim();
+      const numMatch = ref.match(/^#?(\d+)$/);
+      const isSamePr =
+        session?.meta.kind === 'github-pr' &&
+        numMatch !== null &&
+        String(session.meta.prNumber) === numMatch[1];
+      mode = isSamePr ? 'reanalyze' : 'switch';
+      targetLabel = numMatch ? `PR #${numMatch[1]}` : 'GitHub PR';
+    } else if (payload.source === 'git') {
+      const base = (payload.base ?? '').trim();
+      const isSameGit = session?.meta.kind === 'git-diff' && !base;
+      mode = isSameGit ? 'reanalyze' : 'switch';
+      targetLabel = base ? `${base} 기준 diff` : '로컬 git diff';
+    }
+
+    setAnalyzingState({ label, targetLabel, mode });
     try {
       const res = await fetch('/api/reanalyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(resolvedPayload),
       });
       const data = (await res.json()) as ReviewSession & { error?: string };
       if (!res.ok) {
@@ -345,7 +425,7 @@ export function App() {
     } catch (err) {
       setAnalyzeError(err instanceof Error ? err.message : '재분석에 실패했습니다.');
     } finally {
-      setAnalyzingEngine(null);
+      setAnalyzingState(null);
     }
   };
 
@@ -353,9 +433,33 @@ export function App() {
     const prev = lastAnalyzeRef.current;
     void handleReanalyze({
       source: 'current',
-      engine: prev?.engine ?? 'auto',
+      engine: prev?.engine ?? settings.defaultEngine,
+      model: prev?.model ?? settings.model,
+      reasoningEffort: prev?.reasoningEffort ?? settings.reasoningEffort,
       noCache: true,
     });
+  };
+
+  const handleSaveSettings = async (next: AppSettings, reanalyze: boolean) => {
+    const res = await fetch('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(next),
+    });
+    const data = (await res.json()) as AppSettings & { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error ?? '설정을 저장하지 못했습니다.');
+    }
+    setSettings(data);
+    if (reanalyze) {
+      void handleReanalyze({
+        source: 'current',
+        engine: data.defaultEngine,
+        model: data.model,
+        reasoningEffort: data.reasoningEffort,
+        noCache: !data.useCache,
+      });
+    }
   };
 
   const deltaHunkSet = useMemo(
@@ -423,17 +527,21 @@ export function App() {
     }
   };
 
+  const isSwitching = analyzingState?.mode === 'switch';
+  const isReanalyzing = analyzingState?.mode === 'reanalyze';
+  const effectiveViewMode: ViewMode = isMobileViewport ? 'unified' : viewMode;
+
   return (
-    <div className="workbench">
+    <div className={`workbench${isSwitching ? ' is-switching' : ''}`}>
       <SidebarRail
         session={session}
-        activeGroupId={activeGroup.id}
-        reviewedIds={reviewedIds}
+        activeGroupId={isOverviewActive ? OVERVIEW_GROUP_ID : activeGroup.id}
         mobileOpen={mobileRailOpen}
         onSelectGroup={handleSelectGroup}
         onCloseMobile={() => setMobileRailOpen(false)}
         onRetryAi={handleRetryAi}
-        onOpenSourceDialog={() => setSourceDialogOpen(true)}
+        onOpenSettingsDialog={() => setSettingsDialogOpen(true)}
+        onOpenPrStatusDialog={() => setPrStatusOpen(true)}
       />
 
       <div className="main-pane">
@@ -444,14 +552,10 @@ export function App() {
           commentCount={comments.length}
           deltaCount={deltaHunkSet.size}
           deltaOnly={deltaOnly}
-          activeGroupReviewed={reviewedIds.has(activeGroup.id)}
-          isFeatureGroup={activeGroup.kind === 'feature'}
-          analyzingLabel={analyzingEngine ? `${analyzingEngine} · ${analyzingSec}s` : null}
+          analyzingLabel={analyzingState ? `${analyzingState.label} · ${analyzingSec}s` : null}
           onChangeTheme={setTheme}
           onChangeViewMode={setViewMode}
           onToggleDeltaOnly={() => setDeltaOnly((v) => !v)}
-          onMarkDeltaSeen={handleMarkDeltaSeen}
-          onToggleReviewed={handleToggleReviewed}
           onOpenSourceDialog={() => setSourceDialogOpen(true)}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenSubmitDialog={() => setSubmitDialogOpen(true)}
@@ -460,7 +564,40 @@ export function App() {
         />
 
         <main className="reading-scroll" ref={readingScrollRef}>
-          <div className="reading-inner">
+          {isSwitching && analyzingState ? (
+            <div className="analyzing-stage" role="status" aria-live="polite">
+              <SyncIcon size={18} className="spin analyzing-stage-icon" />
+              <div className="analyzing-stage-title">{analyzingState.targetLabel} 분석 중</div>
+              <div className="analyzing-stage-sub">
+                {analyzingState.label} · {analyzingSec}s
+              </div>
+            </div>
+          ) : (
+            <div className={`reading-inner${isReanalyzing ? ' is-reanalyzing' : ''}`}>
+            {deltaOnly && deltaHunkSet.size > 0 && (
+              <div className="delta-filter-bar" role="status">
+                <span>
+                  이전 확인 이후 새로 바뀐 블록 <strong>{deltaHunkSet.size}개</strong>만 보고 있습니다.
+                </span>
+                <div className="inline-error-actions">
+                  <button
+                    type="button"
+                    className="rail-inline-btn muted"
+                    onClick={() => setDeltaOnly(false)}
+                  >
+                    전체 보기
+                  </button>
+                  <button
+                    type="button"
+                    className="rail-inline-btn"
+                    onClick={handleMarkDeltaSeen}
+                    title="지금 상태를 기준으로 저장해서 다음 새 커밋만 다시 표시합니다"
+                  >
+                    모두 확인함
+                  </button>
+                </div>
+              </div>
+            )}
             {analyzeError && (
               <div className="error-banner inline-error-bar" role="alert">
                 <span>{analyzeError}</span>
@@ -478,6 +615,17 @@ export function App() {
                 </div>
               </div>
             )}
+            {isOverviewActive ? (
+              <PrOverview
+                session={session}
+                onStartReview={() => {
+                  const first = session.groups[0];
+                  if (first) handleSelectGroup(first.id);
+                }}
+                onOpenPrStatusDialog={() => setPrStatusOpen(true)}
+              />
+            ) : (
+              <>
             <FeatureBrief
               group={activeGroup}
               logicHunks={logicHunks}
@@ -493,7 +641,7 @@ export function App() {
                   <HunkCard
                     key={h.id}
                     hunk={h}
-                    viewMode={viewMode}
+                    viewMode={effectiveViewMode}
                     comments={comments.filter((c) => c.hunkId === h.id)}
                     existingComments={(session.existingComments ?? []).filter(
                       (c) => c.filePath === h.filePath,
@@ -521,7 +669,7 @@ export function App() {
                     <HunkCard
                       key={h.id}
                       hunk={h}
-                      viewMode={viewMode}
+                      viewMode={effectiveViewMode}
                       comments={comments.filter((c) => c.hunkId === h.id)}
                       existingComments={(session.existingComments ?? []).filter(
                         (c) => c.filePath === h.filePath,
@@ -548,7 +696,7 @@ export function App() {
                   title={`관련 테스트 ${visibleTestHunks.length}개 블록`}
                   hunks={visibleTestHunks}
                   open={testsOpen}
-                  viewMode={viewMode}
+                  viewMode={effectiveViewMode}
                   comments={comments}
                   existingComments={session.existingComments}
                   symbolNotes={session.symbolNotes}
@@ -562,7 +710,10 @@ export function App() {
                 />
               </>
             )}
-          </div>
+              </>
+            )}
+            </div>
+          )}
         </main>
       </div>
 
@@ -571,6 +722,14 @@ export function App() {
         session={session}
         onClose={() => setSourceDialogOpen(false)}
         onApply={handleReanalyze}
+      />
+
+      <SettingsDialog
+        open={settingsDialogOpen}
+        session={session}
+        settings={settings}
+        onClose={() => setSettingsDialogOpen(false)}
+        onSave={handleSaveSettings}
       />
 
       <CommandPalette

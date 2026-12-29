@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronRight, FlaskConical } from 'lucide-react';
+import { ChevronRightIcon } from '@primer/octicons-react';
+import { ICON_SIZE } from './ui';
 import type {
   CommentSide,
   DiffHunk,
@@ -65,12 +66,10 @@ export function CollapsibleDrawer({
         onClick={onToggle}
       >
         <span className="drawer-trigger-left">
-          {open ? (
-            <ChevronDown size={15} strokeWidth={1.75} />
-          ) : (
-            <ChevronRight size={15} strokeWidth={1.75} />
-          )}
-          <FlaskConical size={14} strokeWidth={1.75} style={{ color: 'var(--status-success)' }} />
+          <ChevronRightIcon
+            size={ICON_SIZE.sm}
+            className={`drawer-chevron${open ? ' open' : ''}`}
+          />
           <span>{title}</span>
         </span>
         <span className="drawer-trigger-right">
@@ -78,26 +77,28 @@ export function CollapsibleDrawer({
         </span>
       </button>
 
-      {open && (
-        <div className="drawer-body">
-          {hunks.map((h) => (
-            <HunkCard
-              key={h.id}
-              hunk={h}
-              viewMode={viewMode}
-              comments={comments.filter((c) => c.hunkId === h.id)}
-              existingComments={existingComments.filter((c) => c.filePath === h.filePath)}
-              symbolNotes={symbolNotes}
-              repoRoot={repoRoot}
-              isDeltaChanged={deltaHunkSet?.has(h.id)}
-              onAddComment={onAddComment}
-              onUpdateComment={onUpdateComment}
-              onDeleteComment={onDeleteComment}
-              onExpandContext={onExpandContext}
-            />
-          ))}
+      <div className={`drawer-panel${open ? ' open' : ''}`} aria-hidden={!open}>
+        <div className="drawer-panel-inner">
+          <div className="drawer-body">
+            {hunks.map((h) => (
+              <HunkCard
+                key={h.id}
+                hunk={h}
+                viewMode={viewMode}
+                comments={comments.filter((c) => c.hunkId === h.id)}
+                existingComments={existingComments.filter((c) => c.filePath === h.filePath)}
+                symbolNotes={symbolNotes}
+                repoRoot={repoRoot}
+                isDeltaChanged={deltaHunkSet?.has(h.id)}
+                onAddComment={onAddComment}
+                onUpdateComment={onUpdateComment}
+                onDeleteComment={onDeleteComment}
+                onExpandContext={onExpandContext}
+              />
+            ))}
+          </div>
         </div>
-      )}
+      </div>
     </section>
   );
 }

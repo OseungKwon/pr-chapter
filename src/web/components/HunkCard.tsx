@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
-  Check,
-  ChevronsDownUp,
-  Copy,
-  ExternalLink,
-  FileCode2,
-  GitBranch,
-  MessageCircle,
-  Pencil,
-  Plus,
-  Trash2,
-} from 'lucide-react';
+  ArrowRightIcon,
+  CheckIcon,
+  CopyIcon,
+  GitBranchIcon,
+  LinkExternalIcon,
+  PencilIcon,
+  PlusIcon,
+  SyncIcon,
+  TrashIcon,
+  UnfoldIcon,
+  CommentIcon,
+} from '@primer/octicons-react';
+import { ICON_SIZE } from './ui';
 import type {
   CommentSide,
   DiffHunk,
@@ -102,6 +103,9 @@ export function HunkCard({
   const [composerRange, setComposerRange] = useState<CommentRange | null>(null);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [expanding, setExpanding] = useState<'up' | 'down' | null>(null);
+  const [freshLineKeys, setFreshLineKeys] = useState<Set<string>>(new Set());
+  const cardRef = useRef<HTMLElement | null>(null);
+  const expandTimerRef = useRef<number | null>(null);
   const [activeHint, setActiveHint] = useState<{
     name: string;
     note: string;
@@ -178,13 +182,39 @@ export function HunkCard({
   };
 
   const handleExpand = async (direction: 'up' | 'down') => {
+    const prevHeight = cardRef.current?.getBoundingClientRect().height ?? 0;
+    const prevScrollY = window.scrollY;
+    const prevLines = new Set(
+      hunk.lines.map((l) => `${l.type}:${l.oldLine ?? ''}:${l.newLine ?? ''}`),
+    );
     setExpanding(direction);
     try {
       await onExpandContext(hunk.id, direction);
+      requestAnimationFrame(() => {
+        if (direction === 'up' && cardRef.current) {
+          const nextHeight = cardRef.current.getBoundingClientRect().height;
+          const delta = nextHeight - prevHeight;
+          if (delta > 0) {
+            window.scrollTo({ top: prevScrollY + delta });
+          }
+        }
+      });
+      if (expandTimerRef.current) window.clearTimeout(expandTimerRef.current);
+      // Highlight lines that were not present before expansion
+      setFreshLineKeys(prevLines);
+      expandTimerRef.current = window.setTimeout(() => {
+        setFreshLineKeys(new Set());
+      }, 850);
     } finally {
       setExpanding(null);
     }
   };
+
+  useEffect(() => {
+    return () => {
+      if (expandTimerRef.current) window.clearTimeout(expandTimerRef.current);
+    };
+  }, []);
 
   const startLineSelect = (side: CommentSide, line: number, shiftKey: boolean) => {
     if (shiftKey && composerRange && composerRange.side === side) {
@@ -223,7 +253,7 @@ export function HunkCard({
       <div key={c.id} className="existing-comment-card">
         <div className="inline-comment-head">
           <span className="existing-comment-author">
-            <MessageCircle size={12} strokeWidth={1.75} />@{c.author}
+            <CommentIcon size={12} />@{c.author}
           </span>
           {c.url && (
             <a
@@ -233,7 +263,7 @@ export function HunkCard({
               className="existing-comment-link"
               title="GitHub에서 보기"
             >
-              GitHub <ExternalLink size={11} strokeWidth={1.75} />
+              GitHub <LinkExternalIcon size={11} />
             </a>
           )}
         </div>
@@ -276,7 +306,7 @@ export function HunkCard({
                 aria-label="코멘트 수정"
                 onClick={() => setEditingCommentId(c.id)}
               >
-                <Pencil size={12} strokeWidth={1.75} />
+                <PencilIcon size={12} />
               </button>
               <button
                 type="button"
@@ -284,7 +314,7 @@ export function HunkCard({
                 aria-label="코멘트 삭제"
                 onClick={() => onDeleteComment(c.id)}
               >
-                <Trash2 size={12} strokeWidth={1.75} />
+                <TrashIcon size={12} />
               </button>
             </div>
           </div>
@@ -305,14 +335,13 @@ export function HunkCard({
   };
 
   return (
-    <article className={`hunk-card${dragSelection ? ' selecting-lines' : ''}`} id={hunk.id}>
+    <article
+      ref={cardRef}
+      className={`hunk-card${dragSelection ? ' selecting-lines' : ''}`}
+      id={hunk.id}
+    >
       <header className="hunk-header">
         <div className="hunk-file-info">
-          <FileCode2
-            size={14}
-            strokeWidth={1.75}
-            style={{ flexShrink: 0, color: 'var(--text-faint)' }}
-          />
           <span className="hunk-path" title={hunk.filePath}>
             {hunk.filePath}
           </span>
@@ -339,7 +368,7 @@ export function HunkCard({
               onClick={() => setCallersOpen((v) => !v)}
               title="PR에 포함되지 않은 저장소 내 외부 호출부 보기"
             >
-              <GitBranch size={12} strokeWidth={1.75} />
+              <GitBranchIcon size={12} />
               <span>외부 호출부 {hunk.externalCallers.length}</span>
             </button>
           )}
@@ -358,7 +387,7 @@ export function HunkCard({
                 title="VS Code에서 바로 열기"
                 aria-label="VS Code에서 바로 열기"
               >
-                <ExternalLink size={13} strokeWidth={1.75} />
+                <LinkExternalIcon size={13} />
               </a>
             )}
             <button
@@ -368,7 +397,7 @@ export function HunkCard({
               title="파일 경로와 줄 번호 복사"
               aria-label="파일 경로와 줄 번호 복사"
             >
-              {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
+              {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
             </button>
           </span>
         </div>
@@ -393,7 +422,7 @@ export function HunkCard({
                     </span>
                     {refHref && (
                       <a href={refHref} className="blast-open-link">
-                        열기 <ExternalLink size={11} strokeWidth={1.75} />
+                        열기 <LinkExternalIcon size={11} />
                       </a>
                     )}
                   </div>
@@ -423,7 +452,7 @@ export function HunkCard({
               {hunk.renameSummary.map((r, i) => (
                 <span key={i} className="rename-chip">
                   <code>{r.from}</code>
-                  <ArrowRight size={11} strokeWidth={1.75} />
+                  <ArrowRightIcon size={11} />
                   <code>{r.to}</code>
                 </span>
               ))}
@@ -437,10 +466,17 @@ export function HunkCard({
           type="button"
           className="context-expand-btn"
           disabled={expanding !== null}
+          aria-busy={expanding === 'up'}
           onClick={() => handleExpand('up')}
         >
-          <ChevronsDownUp size={13} strokeWidth={1.75} />
-          <span>{expanding === 'up' ? '불러오는 중...' : '위 20줄 펼치기'}</span>
+          <span className="context-expand-label">
+            {expanding === 'up' ? (
+              <SyncIcon size={ICON_SIZE.xs} className="spin" />
+            ) : (
+              <UnfoldIcon size={ICON_SIZE.xs} />
+            )}
+            <span>{expanding === 'up' ? '위 20줄 불러오는 중' : '위 20줄 펼치기'}</span>
+          </span>
         </button>
       )}
 
@@ -527,6 +563,8 @@ export function HunkCard({
                   activeRange.endLine === target.line;
 
                 const rowKey = `${hunk.id}:${idx}`;
+                const lineIdentity = `${line.type}:${line.oldLine ?? ''}:${line.newLine ?? ''}`;
+                const isFreshLine = freshLineKeys.size > 0 && !freshLineKeys.has(lineIdentity);
                 const showGhostNote =
                   activeHint !== null &&
                   !activeHint.fallbackToBar &&
@@ -537,10 +575,10 @@ export function HunkCard({
                     <tr
                       data-line-key={rowKey}
                       className={`diff-row line-${line.type}${
-                        isSelected ? ' line-comment-selected' : ''
-                      }${isSelectionStart ? ' line-comment-start' : ''}${
-                        isSelectionEnd ? ' line-comment-end' : ''
-                      }`}
+                        isFreshLine ? ' line-context-fresh' : ''
+                      }${isSelected ? ' line-comment-selected' : ''}${
+                        isSelectionStart ? ' line-comment-start' : ''
+                      }${isSelectionEnd ? ' line-comment-end' : ''}`}
                       onMouseEnter={() => {
                         if (target) extendLineSelect(target.side, target.line);
                       }}
@@ -557,8 +595,17 @@ export function HunkCard({
                               e.preventDefault();
                               startLineSelect(target.side, target.line, e.shiftKey);
                             }}
+                            onClick={(e) => {
+                              if (e.detail === 0) {
+                                setComposerRange({
+                                  side: target.side,
+                                  startLine: target.line,
+                                  endLine: target.line,
+                                });
+                              }
+                            }}
                           >
-                            <Plus size={12} strokeWidth={2.2} />
+                            <PlusIcon size={12} />
                           </button>
                         )}
                       </td>
@@ -712,8 +759,17 @@ export function HunkCard({
                               e.preventDefault();
                               startLineSelect(leftTarget.side, leftTarget.line, e.shiftKey);
                             }}
+                            onClick={(e) => {
+                              if (e.detail === 0) {
+                                setComposerRange({
+                                  side: leftTarget.side,
+                                  startLine: leftTarget.line,
+                                  endLine: leftTarget.line,
+                                });
+                              }
+                            }}
                           >
-                            <Plus size={12} strokeWidth={2.2} />
+                            <PlusIcon size={12} />
                           </button>
                         )}
                       </td>
@@ -749,8 +805,17 @@ export function HunkCard({
                               e.preventDefault();
                               startLineSelect(rightTarget.side, rightTarget.line, e.shiftKey);
                             }}
+                            onClick={(e) => {
+                              if (e.detail === 0) {
+                                setComposerRange({
+                                  side: rightTarget.side,
+                                  startLine: rightTarget.line,
+                                  endLine: rightTarget.line,
+                                });
+                              }
+                            }}
                           >
-                            <Plus size={12} strokeWidth={2.2} />
+                            <PlusIcon size={12} />
                           </button>
                         )}
                       </td>
@@ -804,10 +869,17 @@ export function HunkCard({
           type="button"
           className="context-expand-btn"
           disabled={expanding !== null}
+          aria-busy={expanding === 'down'}
           onClick={() => handleExpand('down')}
         >
-          <ChevronsDownUp size={13} strokeWidth={1.75} />
-          <span>{expanding === 'down' ? '불러오는 중...' : '아래 20줄 펼치기'}</span>
+          <span className="context-expand-label">
+            {expanding === 'down' ? (
+              <SyncIcon size={ICON_SIZE.xs} className="spin" />
+            ) : (
+              <UnfoldIcon size={ICON_SIZE.xs} />
+            )}
+            <span>{expanding === 'down' ? '아래 20줄 불러오는 중' : '아래 20줄 펼치기'}</span>
+          </span>
         </button>
       )}
     </article>

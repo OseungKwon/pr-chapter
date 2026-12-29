@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
 
 export interface SelectOption<T extends string> {
   value: T;
@@ -57,9 +57,8 @@ export function CustomSelect<T extends string>({
         onClick={() => setOpen((v) => !v)}
       >
         <span className="custom-select-value">{selected?.label}</span>
-        <ChevronDown
-          size={15}
-          strokeWidth={1.75}
+        <ChevronDownIcon
+          size={14}
           className={`custom-select-chevron${open ? ' open' : ''}`}
         />
       </button>
@@ -83,7 +82,7 @@ export function CustomSelect<T extends string>({
                   }}
                 >
                   <span className="custom-select-check" aria-hidden="true">
-                    {isSelected && <Check size={13} strokeWidth={2.2} />}
+                    {isSelected && <CheckIcon size={13} />}
                   </span>
                   <span className="custom-select-text">
                     <span className="custom-select-label">{opt.label}</span>

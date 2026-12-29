@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  CheckCircle2,
-  Clock3,
-  ExternalLink,
-  GitMerge,
-  RefreshCw,
-  X,
-  XCircle,
-} from 'lucide-react';
+  CheckCircleIcon,
+  ClockIcon,
+  GitMergeIcon,
+  LinkExternalIcon,
+  SyncIcon,
+  XCircleIcon,
+  XIcon,
+} from '@primer/octicons-react';
 import type { MergeMethod, PrStatusInfo, ReviewSession } from '../../shared/types';
 import { CustomSelect } from './CustomSelect';
+import { MarkdownBody } from './MarkdownBody';
 
 interface PrStatusDialogProps {
   open: boolean;
@@ -87,12 +88,12 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
   const renderCheckIcon = (conclusion: string, state: string) => {
     const upper = `${conclusion} ${state}`.toUpperCase();
     if (upper.includes('SUCCESS') || upper.includes('PASS')) {
-      return <CheckCircle2 size={14} strokeWidth={2} style={{ color: 'var(--status-success)', flexShrink: 0 }} />;
+      return <CheckCircleIcon size={14} className="shrink-0" fill="var(--status-success)" />;
     }
     if (upper.includes('FAIL') || upper.includes('ERROR') || upper.includes('CANCEL')) {
-      return <XCircle size={14} strokeWidth={2} style={{ color: 'var(--status-danger)', flexShrink: 0 }} />;
+      return <XCircleIcon size={14} className="shrink-0" fill="var(--status-danger)" />;
     }
-    return <Clock3 size={14} strokeWidth={1.85} style={{ color: 'var(--status-warn)', flexShrink: 0 }} />;
+    return <ClockIcon size={14} className="shrink-0" fill="var(--status-warn)" />;
   };
 
   return (
@@ -112,7 +113,7 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
           <h2 className="dialog-title">
             {isGithubPr ? `PR #${session.meta.prNumber} 상태 · 머지` : 'PR 상태 · 머지'}
           </h2>
-          <div style={{ display: 'inline-flex', gap: 4 }}>
+          <div className="inline-flex items-center gap-1">
             {isGithubPr && (
               <button
                 type="button"
@@ -121,11 +122,11 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                 onClick={loadStatus}
                 disabled={loading}
               >
-                <RefreshCw size={14} strokeWidth={1.75} />
+                <SyncIcon size={14} />
               </button>
             )}
             <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
-              <X size={16} strokeWidth={1.75} />
+              <XIcon size={16} />
             </button>
           </div>
         </div>
@@ -157,7 +158,9 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                 {status.body.trim() && (
                   <div className="field">
                     <label>PR 본문</label>
-                    <div className="pr-body-preview">{status.body}</div>
+                    <div className="pr-body-preview">
+                      <MarkdownBody content={status.body} />
+                    </div>
                   </div>
                 )}
 
@@ -183,7 +186,7 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                                 className="icon-btn"
                                 aria-label={`${chk.name} 상세 보기`}
                               >
-                                <ExternalLink size={12} strokeWidth={1.75} />
+                                <LinkExternalIcon size={12} />
                               </a>
                             )}
                           </span>
@@ -239,7 +242,7 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                   disabled={merging}
                   onClick={handleMerge}
                 >
-                  <GitMerge size={14} strokeWidth={1.85} />
+                  <GitMergeIcon size={14} />
                   <span>
                     {merging
                       ? '머지 중...'

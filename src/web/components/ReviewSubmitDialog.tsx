@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, Send, Trash2, X } from 'lucide-react';
+import {
+  CheckIcon,
+  CopyIcon,
+  LinkExternalIcon,
+  PaperAirplaneIcon,
+  TrashIcon,
+  XIcon,
+} from '@primer/octicons-react';
 import type {
   InlineCommentDraft,
   ReviewEventType,
@@ -103,33 +110,41 @@ export function ReviewSubmitDialog({
             {isGithubPr ? `PR #${session.meta.prNumber} 리뷰 제출` : '리뷰 초안 정리 및 내보내기'}
           </h2>
           <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
-            <X size={16} strokeWidth={1.75} />
+            <XIcon size={16} />
           </button>
         </div>
 
         {result ? (
           <div className="submit-result">
             {result.mode === 'github' ? (
-              <div className="success-banner">
-                <span>
-                  GitHub PR에 리뷰({result.submittedCount}건)를 제출했습니다.
-                </span>
-                {result.reviewUrl && (
-                  <a
-                    href={result.reviewUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-link"
-                  >
-                    PR에서 보기 <ExternalLink size={12} strokeWidth={1.75} />
-                  </a>
-                )}
-              </div>
+              <>
+                <div className="success-banner">
+                  <span>
+                    GitHub PR에 리뷰({result.submittedCount}건)를 제출했습니다.
+                  </span>
+                  {result.reviewUrl && (
+                    <a
+                      href={result.reviewUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-link"
+                    >
+                      PR에서 보기 <LinkExternalIcon size={12} />
+                    </a>
+                  )}
+                </div>
+                <div className="dialog-actions">
+                  <button type="button" className="btn btn-primary" onClick={onClose}>
+                    닫기
+                  </button>
+                </div>
+              </>
             ) : (
               <>
                 <div className="field">
-                  <label>로컬/데모 세션용 마크다운 리뷰</label>
+                  <label htmlFor="review-markdown-preview">로컬/데모 세션용 마크다운 리뷰</label>
                   <textarea
+                    id="review-markdown-preview"
                     className="comment-textarea markdown-preview"
                     rows={9}
                     readOnly
@@ -138,7 +153,7 @@ export function ReviewSubmitDialog({
                 </div>
                 <div className="dialog-actions">
                   <button type="button" className="btn btn-primary" onClick={handleCopyMarkdown}>
-                    {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
+                    {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
                     <span>{copied ? '복사됨' : '마크다운 복사'}</span>
                   </button>
                   <button type="button" className="btn" onClick={onClose}>
@@ -217,7 +232,7 @@ export function ReviewSubmitDialog({
                         aria-label="코멘트 삭제"
                         onClick={() => onDeleteComment(c.id)}
                       >
-                        <Trash2 size={13} strokeWidth={1.75} />
+                        <TrashIcon size={13} />
                       </button>
                     </li>
                   ))}
@@ -232,7 +247,7 @@ export function ReviewSubmitDialog({
                 취소
               </button>
               <button type="submit" className="btn btn-primary" disabled={submitting}>
-                <Send size={13} strokeWidth={1.75} />
+                <PaperAirplaneIcon size={13} />
                 <span>
                   {submitting
                     ? '처리 중...'

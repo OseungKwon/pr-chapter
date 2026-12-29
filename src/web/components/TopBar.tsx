@@ -1,20 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Check,
-  ChevronDown,
-  Columns2,
-  FolderGit2,
-  GitCommitHorizontal,
-  GitMerge,
-  GitPullRequest,
-  Loader2,
-  Menu,
-  MessageSquare,
-  Rows2,
-  Search,
-  Settings2,
-  SlidersHorizontal,
-} from 'lucide-react';
+  CheckIcon,
+  ChevronDownIcon,
+  ColumnsIcon,
+  CommentIcon,
+  GitCommitIcon,
+  GitMergeIcon,
+  RowsIcon,
+  SearchIcon,
+  SlidersIcon,
+  SyncIcon,
+  ThreeBarsIcon,
+} from '@primer/octicons-react';
+import { ICON_SIZE } from './ui';
 import type { ReviewSession, ThemeId, ViewMode } from '../../shared/types';
 
 interface TopBarProps {
@@ -24,14 +22,10 @@ interface TopBarProps {
   commentCount: number;
   deltaCount: number;
   deltaOnly: boolean;
-  activeGroupReviewed: boolean;
-  isFeatureGroup: boolean;
   analyzingLabel?: string | null;
   onChangeTheme: (theme: ThemeId) => void;
   onChangeViewMode: (mode: ViewMode) => void;
   onToggleDeltaOnly: () => void;
-  onMarkDeltaSeen: () => void;
-  onToggleReviewed: () => void;
   onOpenSourceDialog: () => void;
   onOpenPalette: () => void;
   onOpenSubmitDialog: () => void;
@@ -40,11 +34,11 @@ interface TopBarProps {
 }
 
 const THEMES: Array<{ id: ThemeId; label: string; swatch: string }> = [
-  { id: 'one-dark', label: 'One Dark', swatch: '#1c2029' },
-  { id: 'github-dimmed', label: 'GitHub Dimmed', swatch: '#22272e' },
+  { id: 'one-dark', label: 'One Dark', swatch: '#282c34' },
+  { id: 'github-dimmed', label: 'GitHub Dimmed', swatch: '#191e24' },
   { id: 'github-dark', label: 'GitHub Dark', swatch: '#090c10' },
   { id: 'github-light', label: 'GitHub Light', swatch: '#ffffff' },
-  { id: 'one-light', label: 'One Light', swatch: '#f0f1f4' },
+  { id: 'one-light', label: 'One Light', swatch: '#fafafa' },
 ];
 
 export function TopBar({
@@ -54,32 +48,28 @@ export function TopBar({
   commentCount,
   deltaCount,
   deltaOnly,
-  activeGroupReviewed,
-  isFeatureGroup,
   analyzingLabel,
   onChangeTheme,
   onChangeViewMode,
   onToggleDeltaOnly,
-  onMarkDeltaSeen,
-  onToggleReviewed,
   onOpenSourceDialog,
   onOpenPalette,
   onOpenSubmitDialog,
   onOpenPrStatusDialog,
   onToggleMobileRail,
 }: TopBarProps) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [displayMenuOpen, setDisplayMenuOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!settingsOpen) return;
+    if (!displayMenuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
-        setSettingsOpen(false);
+        setDisplayMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSettingsOpen(false);
+      if (e.key === 'Escape') setDisplayMenuOpen(false);
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -87,9 +77,19 @@ export function TopBar({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [settingsOpen]);
+  }, [displayMenuOpen]);
 
   const cleanRepoName = session.meta.repoName.replace(/\s*\(demo\)\s*$/i, '');
+  const currentRefLabel =
+    session.meta.kind === 'github-pr' && session.meta.prNumber
+      ? `#${session.meta.prNumber}`
+      : session.meta.kind === 'demo'
+        ? '샘플'
+        : '로컬';
+  const branchHint =
+    session.meta.baseRef && session.meta.headRef
+      ? `${session.meta.headRef} → ${session.meta.baseRef}`
+      : session.meta.subtitle;
 
   return (
     <header className="topbar">
@@ -100,28 +100,27 @@ export function TopBar({
           aria-label="기능 목록 열기"
           onClick={onToggleMobileRail}
         >
-          <Menu size={16} strokeWidth={1.75} />
+          <ThreeBarsIcon size={ICON_SIZE.md} />
         </button>
-
-        <span className="repo-title" title={session.meta.repoName}>
-          <FolderGit2 size={14} strokeWidth={1.75} style={{ color: 'var(--text-muted)' }} />
-          <span>{cleanRepoName}</span>
-        </span>
 
         <button
           type="button"
-          className="btn pr-list-trigger"
+          className="btn pr-switcher-btn"
           onClick={onOpenSourceDialog}
-          title="열린 PR 목록 보기 및 소스 변경"
+          title={`${cleanRepoName} · ${currentRefLabel} ${session.meta.title}\n${branchHint}\n클릭해서 PR 또는 소스 변경`}
         >
-          <GitPullRequest size={13} strokeWidth={1.85} />
-          <span>PR 목록</span>
-          <ChevronDown size={13} strokeWidth={1.75} style={{ color: 'var(--text-muted)' }} />
+          <span className="pr-switcher-repo">{cleanRepoName}</span>
+          <span className="pr-switcher-slash" aria-hidden="true">/</span>
+          <span className="pr-switcher-num">{currentRefLabel}</span>
+          <ChevronDownIcon
+            size={ICON_SIZE.xs}
+            className="pr-switcher-chevron"
+          />
         </button>
 
         {analyzingLabel && (
           <span className="analyzing-pill" role="status" aria-live="polite">
-            <Loader2 size={12} strokeWidth={2.2} className="spin" />
+            <SyncIcon size={ICON_SIZE.xs} className="spin" />
             <span>{analyzingLabel}</span>
           </span>
         )}
@@ -133,10 +132,11 @@ export function TopBar({
             type="button"
             className={`btn btn-ghost delta-toggle-btn${deltaOnly ? ' active' : ''}`}
             aria-pressed={deltaOnly}
+            aria-label={`새 변경 ${deltaCount}건만 보기`}
             onClick={onToggleDeltaOnly}
-            title="이전 리뷰 기준점 이후 새로 변경된 블록만 보기"
+            title="지난번 확인한 이후 새로 바뀐 블록만 보기"
           >
-            <GitCommitHorizontal size={14} strokeWidth={1.75} />
+            <GitCommitIcon size={ICON_SIZE.sm} />
             <span className="btn-label-long">새 변경 {deltaCount}</span>
           </button>
         )}
@@ -146,8 +146,9 @@ export function TopBar({
           className="btn btn-ghost topbar-search-btn"
           onClick={onOpenPalette}
           aria-label="빠른 검색"
+          title="빠른 검색 (⌘K)"
         >
-          <Search size={14} strokeWidth={1.75} />
+          <SearchIcon size={14} />
           <span className="btn-label-long">검색</span>
           <span className="shortcut-hint btn-label-long">⌘K</span>
         </button>
@@ -157,15 +158,17 @@ export function TopBar({
             type="button"
             className="btn btn-ghost"
             aria-haspopup="menu"
-            aria-expanded={settingsOpen}
-            onClick={() => setSettingsOpen((v) => !v)}
+            aria-expanded={displayMenuOpen}
+            aria-label="화면 설정"
+            title="Diff 보기 모드 및 테마"
+            onClick={() => setDisplayMenuOpen((v) => !v)}
           >
-            <Settings2 size={14} strokeWidth={1.75} />
-            <span className="btn-label-long">보기 설정</span>
+            <SlidersIcon size={ICON_SIZE.sm} />
+            <span className="btn-label-long">화면</span>
           </button>
 
-          {settingsOpen && (
-            <div className="settings-popover" role="menu" aria-label="보기 및 분석 설정">
+          {displayMenuOpen && (
+            <div className="settings-popover" role="menu" aria-label="화면 설정">
               <div className="popover-section">
                 <div className="popover-label">Diff 보기</div>
                 <div className="popover-segmented">
@@ -173,18 +176,20 @@ export function TopBar({
                     type="button"
                     className="popover-seg-btn"
                     aria-pressed={viewMode === 'unified'}
+                    title="한 컬럼으로 이어서 보기"
                     onClick={() => onChangeViewMode('unified')}
                   >
-                    <Rows2 size={13} strokeWidth={1.75} />
+                    <RowsIcon size={13} />
                     <span>Unified</span>
                   </button>
                   <button
                     type="button"
                     className="popover-seg-btn"
                     aria-pressed={viewMode === 'split'}
+                    title="변경 전·후를 좌우로 나란히 보기"
                     onClick={() => onChangeViewMode('split')}
                   >
-                    <Columns2 size={13} strokeWidth={1.75} />
+                    <ColumnsIcon size={13} />
                     <span>Split</span>
                   </button>
                 </div>
@@ -212,10 +217,9 @@ export function TopBar({
                         />
                         <span>{t.label}</span>
                         {active && (
-                          <Check
+                          <CheckIcon
                             size={13}
-                            strokeWidth={2.2}
-                            style={{ marginLeft: 'auto', color: 'var(--accent)' }}
+                            className="ml-auto text-accent"
                           />
                         )}
                       </button>
@@ -223,34 +227,6 @@ export function TopBar({
                   })}
                 </div>
               </div>
-
-              <div className="popover-divider" />
-
-              <button
-                type="button"
-                className="popover-menu-item"
-                onClick={() => {
-                  setSettingsOpen(false);
-                  onOpenSourceDialog();
-                }}
-              >
-                <SlidersHorizontal size={13} strokeWidth={1.75} style={{ color: 'var(--text-muted)' }} />
-                <span>소스 · AI CLI 변경</span>
-              </button>
-
-              {deltaCount > 0 && (
-                <button
-                  type="button"
-                  className="popover-menu-item"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    onMarkDeltaSeen();
-                  }}
-                >
-                  <GitCommitHorizontal size={13} strokeWidth={1.75} style={{ color: 'var(--text-muted)' }} />
-                  <span>현재 시점을 재리뷰 기준점으로 저장</span>
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -258,37 +234,28 @@ export function TopBar({
         <div className="topbar-sep" aria-hidden="true" />
 
         {session.meta.kind === 'github-pr' && (
-          <button type="button" className="btn btn-ghost" onClick={onOpenPrStatusDialog}>
-            <GitMerge size={14} strokeWidth={1.75} />
+          <button
+            type="button"
+            className="btn btn-ghost topbar-pr-status-btn"
+            aria-label="PR 상태 및 머지"
+            title="PR 상태 · CI 체크 · 머지"
+            onClick={onOpenPrStatusDialog}
+          >
+            <GitMergeIcon size={14} />
             <span className="btn-label-long">PR · 머지</span>
           </button>
         )}
 
         <button
           type="button"
-          className="btn"
+          className="btn btn-primary"
           onClick={onOpenSubmitDialog}
         >
-          <MessageSquare size={14} strokeWidth={1.75} />
+          <CommentIcon size={ICON_SIZE.sm} />
           <span className="btn-label-long">리뷰 제출</span>
+          <span className="btn-label-short">제출</span>
           {commentCount > 0 && <span className="comment-count-badge">{commentCount}</span>}
         </button>
-
-        {isFeatureGroup && (
-          <button
-            type="button"
-            className={`btn review-toggle-btn ${activeGroupReviewed ? 'btn-done' : 'btn-primary'}`}
-            onClick={onToggleReviewed}
-          >
-            <Check size={14} strokeWidth={2.1} />
-            <span className="btn-label-long">
-              {activeGroupReviewed ? '리뷰 완료됨' : '이 기능 리뷰 완료'}
-            </span>
-            <span className="btn-label-short">
-              {activeGroupReviewed ? '완료됨' : '완료'}
-            </span>
-          </button>
-        )}
       </div>
     </header>
   );

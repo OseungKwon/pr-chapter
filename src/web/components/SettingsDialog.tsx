@@ -1,0 +1,301 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { XIcon } from '@primer/octicons-react';
+import type { AppSettings, CliEngineId, ReasoningEffort, ReviewSession } from '../../shared/types';
+import { CustomSelect, type SelectOption } from './CustomSelect';
+import { Button, ICON_SIZE } from './ui';
+
+interface SettingsDialogProps {
+  open: boolean;
+  session: ReviewSession;
+  settings: AppSettings;
+  onClose: () => void;
+  onSave: (next: AppSettings, reanalyze: boolean) => Promise<void>;
+}
+
+const EFFORT_OPTIONS: Array<{ value: ReasoningEffort; label: string }> = [
+  { value: 'default', label: '기본' },
+  { value: 'low', label: '낮음' },
+  { value: 'medium', label: '보통' },
+  { value: 'high', label: '높음' },
+];
+
+const CUSTOM_MODEL_VALUE = '__custom__';
+
+export function SettingsDialog({
+  open,
+  session,
+  settings,
+  onClose,
+  onSave,
+}: SettingsDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [draft, setDraft] = useState<AppSettings>(settings);
+  const [customMode, setCustomMode] = useState(false);
+  const [engineModels, setEngineModels] = useState<Record<string, Array<SelectOption<string>>>>({});
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const canFetchModels =
+    draft.defaultEngine === 'agy' ||
+    draft.defaultEngine === 'gemini' ||
+    draft.defaultEngine === 'codex' ||
+    draft.defaultEngine === 'claude';
+
+  useEffect(() => {
+    if (!open || !canFetchModels) return;
+    const key = draft.defaultEngine;
+    if (engineModels[key]) return;
+    let active = true;
+    setModelsLoading(true);
+    fetch(`/api/models?engine=${encodeURIComponent(key)}`)
+      .then(async (res) => {
+        if (!res.ok) return [];
+        const data = (await res.json()) as { models?: Array<{ value: string; label: string }> };
+        return data.models ?? [];
+      })
+      .then((list) => {
+        if (!active) return;
+        setEngineModels((prev) => ({
+          ...prev,
+          [key]: list.map((m) => ({
+            value: m.value,
+            label: m.label,
+            description: m.label !== m.value ? m.value : undefined,
+          })),
+        }));
+      })
+      .catch(() => {
+        if (active) {
+          setEngineModels((prev) => ({ ...prev, [key]: [] }));
+        }
+      })
+      .finally(() => {
+        if (active) setModelsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, canFetchModels, draft.defaultEngine, engineModels]);
+
+  const presets = useMemo(() => {
+    if (!canFetchModels) {
+      return [{ value: '', label: 'CLI 기본 모델 사용' }];
+    }
+    const fetched = engineModels[draft.defaultEngine] ?? [];
+    return [
+      {
+        value: '',
+        label: modelsLoading && !engineModels[draft.defaultEngine]
+          ? '모델 목록 불러오는 중...'
+          : 'CLI 기본 모델 사용',
+      },
+      ...fetched,
+    ];
+  }, [canFetchModels, draft.defaultEngine, engineModels, modelsLoading]);
+
+  const modelSelectOptions = useMemo<Array<SelectOption<string>>>(
+    () => [
+      ...presets,
+      { value: CUSTOM_MODEL_VALUE, label: '직접 입력...' },
+    ],
+    [presets],
+  );
+
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (!el) return;
+    if (open && !el.open) {
+      setDraft(settings);
+      const list = engineModels[settings.defaultEngine] ?? [];
+      const isPreset = !settings.model || list.some((o) => o.value === settings.model);
+      setCustomMode(Boolean(settings.model) && list.length > 0 && !isPreset);
+      setError(null);
+      el.showModal();
+    } else if (!open && el.open) {
+      el.close();
+    }
+  }, [open, settings, engineModels]);
+
+  const has = (bin: CliEngineId) => session.availableCliEngines.includes(bin);
+
+  const handleEngineChange = (nextEngine: AppSettings['defaultEngine']) => {
+    const nextList = engineModels[nextEngine] ?? [];
+    const stillValid = nextList.some((o) => o.value === draft.model);
+    setDraft((prev) => ({
+      ...prev,
+      defaultEngine: nextEngine,
+      model: nextEngine === 'none' ? '' : stillValid ? prev.model : '',
+    }));
+    if (!stillValid || nextEngine === 'none') {
+      setCustomMode(false);
+    }
+  };
+
+  const handleSave = async (reanalyze: boolean) => {
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(draft, reanalyze);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '설정을 저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selectedModelValue = customMode ? CUSTOM_MODEL_VALUE : draft.model;
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="source-dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+    >
+      <form
+        className="dialog-inner"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSave(false);
+        }}
+      >
+        <div className="dialog-head">
+          <h2 className="dialog-title">AI · 분석 기본 설정</h2>
+          <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
+            <XIcon size={ICON_SIZE.md} />
+          </button>
+        </div>
+
+        <div className="field">
+          <label htmlFor="settings-engine">기본 AI CLI 엔진</label>
+          <CustomSelect
+            id="settings-engine"
+            value={draft.defaultEngine}
+            onChange={handleEngineChange}
+            options={[
+              {
+                value: 'auto',
+                label: `자동 선택 (${session.availableCliEngines.join(', ') || '규칙 기반'})`,
+              },
+              {
+                value: 'agy',
+                label: has('agy') ? 'Antigravity CLI (agy)' : 'Antigravity CLI (미설치)',
+                disabled: !has('agy'),
+              },
+              {
+                value: 'claude',
+                label: has('claude') ? 'Claude CLI' : 'Claude CLI (미설치)',
+                disabled: !has('claude'),
+              },
+              {
+                value: 'gemini',
+                label: has('gemini') ? 'Gemini CLI' : 'Gemini CLI (미설치)',
+                disabled: !has('gemini'),
+              },
+              {
+                value: 'codex',
+                label: has('codex') ? 'Codex CLI' : 'Codex CLI (미설치)',
+                disabled: !has('codex'),
+              },
+              {
+                value: 'none',
+                label: '규칙 기반 로컬 분류만 사용 (AI 호출 안 함)',
+              },
+            ]}
+          />
+        </div>
+
+        {draft.defaultEngine !== 'none' && (
+          <>
+            <div className="field">
+              <label htmlFor="settings-model-select">기본 모델</label>
+              <CustomSelect
+                id="settings-model-select"
+                value={selectedModelValue}
+                onChange={(value) => {
+                  if (value === CUSTOM_MODEL_VALUE) {
+                    setCustomMode(true);
+                    return;
+                  }
+                  setCustomMode(false);
+                  setDraft((prev) => ({ ...prev, model: value }));
+                }}
+                options={modelSelectOptions}
+              />
+              {customMode && (
+                <input
+                  id="settings-model"
+                  type="text"
+                  placeholder="모델 ID 직접 입력 (예: claude-sonnet-4-5)"
+                  value={draft.model}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value }))}
+                />
+              )}
+            </div>
+
+            {draft.defaultEngine === 'claude' || draft.defaultEngine === 'codex' ? (
+              <div className="field">
+                <label>추론 강도</label>
+                <div className="grid grid-cols-4 gap-1 rounded-sm border border-border bg-subtle p-1">
+                  {EFFORT_OPTIONS.map((opt) => {
+                    const active = draft.reasoningEffort === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setDraft((prev) => ({ ...prev, reasoningEffort: opt.value }))}
+                        className={[
+                          'h-7 cursor-pointer rounded-[4px] border-0 text-xs font-medium transition-colors',
+                          active
+                            ? 'bg-surface font-semibold text-ink-primary'
+                            : 'bg-transparent text-ink-muted hover:text-ink-primary',
+                        ].join(' ')}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </>
+        )}
+
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={draft.useCache}
+            onChange={(e) => setDraft((prev) => ({ ...prev, useCache: e.target.checked }))}
+          />
+          <span>로컬 분석 캐시 기본 사용</span>
+        </label>
+
+        {error && <div className="error-banner">{error}</div>}
+
+        <div className="dialog-actions">
+          <Button variant="ghost" onClick={onClose} disabled={saving}>
+            취소
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={saving}
+            onClick={() => void handleSave(true)}
+          >
+            저장 후 다시 분석
+          </Button>
+          <Button type="submit" variant="primary" disabled={saving}>
+            저장
+          </Button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

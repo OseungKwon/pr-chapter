@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileCode2, Layers, Search, X } from 'lucide-react';
+import {
+  FileCodeIcon,
+  SearchIcon,
+  StackIcon,
+  XIcon,
+} from '@primer/octicons-react';
 import type { ReviewSession } from '../../shared/types';
 
 interface PaletteItem {
@@ -106,11 +111,12 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
     >
       <div className="palette-inner">
         <div className="palette-search-row">
-          <Search size={15} strokeWidth={1.75} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          <SearchIcon size={15} className="shrink-0" />
           <input
             ref={inputRef}
             type="text"
             className="palette-input"
+            aria-label="기능 그룹, 파일 경로, 코드 심볼 검색"
             placeholder="기능 그룹, 파일 경로, 코드 심볼 검색..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -128,7 +134,7 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
             }}
           />
           <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
-            <X size={15} strokeWidth={1.75} />
+            <XIcon size={15} />
           </button>
         </div>
 
@@ -147,9 +153,9 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
                 onClick={() => choose(item)}
               >
                 {item.kind === 'group' ? (
-                  <Layers size={14} strokeWidth={1.75} className="palette-icon-group" />
+                  <StackIcon size={14} className="palette-icon-group" />
                 ) : (
-                  <FileCode2 size={14} strokeWidth={1.75} className="palette-icon-file" />
+                  <FileCodeIcon size={14} className="palette-icon-file" />
                 )}
                 <div className="palette-item-text">
                   <span className="palette-item-title">{item.title}</span>

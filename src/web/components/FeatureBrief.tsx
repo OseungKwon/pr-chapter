@@ -1,4 +1,3 @@
-import { AlertTriangle, Info } from 'lucide-react';
 import type { DiffHunk, FeatureGroup, HunkLayer } from '../../shared/types';
 
 interface FeatureBriefProps {
@@ -39,54 +38,12 @@ export function FeatureBrief({
     <section className="brief-card" aria-label="기능 요약">
       <div className="brief-head">
         <h1 className="brief-title">{group.title}</h1>
-        <div className="brief-counts">
-          {group.kind === 'noise' ? (
-            <span>노이즈 {group.noiseHunkIds.length}개</span>
-          ) : (
-            <span>
-              로직 {logicHunks.length}
-              {testCount > 0 ? ` · 테스트 ${testCount} 접힘` : ''}
-            </span>
-          )}
-        </div>
+        {group.kind === 'feature' && testCount === 0 && (
+          <span className="brief-test-missing">테스트 미포함</span>
+        )}
       </div>
 
       {group.summary && <p className="brief-summary">{group.summary}</p>}
-
-      {group.riskSignals && group.riskSignals.length > 0 && (
-        <div className="risk-meta-line" aria-label="정적 주의 신호">
-          {group.riskSignals.map((sig, idx) => (
-            <span key={sig.id} className="risk-meta-item">
-              {idx > 0 && (
-                <span className="risk-meta-sep" aria-hidden="true">
-                  ·
-                </span>
-              )}
-              <button
-                type="button"
-                className={`risk-link tone-${sig.tone}`}
-                title="클릭하면 관련 변경 블록으로 이동합니다"
-                onClick={() => {
-                  const targetId = sig.hunkIds[0];
-                  if (targetId) {
-                    document.getElementById(targetId)?.scrollIntoView({
-                      behavior: 'smooth',
-                      block: 'start',
-                    });
-                  }
-                }}
-              >
-                {sig.tone === 'warn' ? (
-                  <AlertTriangle size={11} strokeWidth={2} />
-                ) : (
-                  <Info size={11} strokeWidth={2} />
-                )}
-                <span>{sig.label}</span>
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
 
       {group.kind === 'feature' && (presentLayers.length > 0 || testCount > 0) && (
         <div className="flow-strip" role="group" aria-label="변경 계층 필터">
@@ -112,9 +69,12 @@ export function FeatureBrief({
           ))}
 
           {testCount > 0 && (
-            <button type="button" className="flow-tab flow-tab-test" onClick={onJumpToTests}>
-              테스트 접힘 <span className="flow-tab-num">{testCount}</span>
-            </button>
+            <>
+              <span className="flow-tab-sep" aria-hidden="true" />
+              <button type="button" className="flow-tab flow-tab-test" onClick={onJumpToTests}>
+                테스트 접힘 <span className="flow-tab-num">{testCount}</span>
+              </button>
+            </>
           )}
         </div>
       )}

@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import {
-  AlertCircle,
-  CheckCircle2,
-  Circle,
-  FileCode2,
-  Filter,
-  GitPullRequest,
-  Layers,
-  RotateCcw,
-} from 'lucide-react';
+  AlertIcon,
+  FileCodeIcon,
+  FileIcon,
+  FilterIcon,
+  GearIcon,
+  GitMergeIcon,
+  SyncIcon,
+} from '@primer/octicons-react';
+import { ICON_SIZE } from './ui';
+import { OVERVIEW_GROUP_ID } from './PrOverview';
 import type { FeatureGroup, ReviewSession } from '../../shared/types';
 
 function summarizeFallbackReason(raw: string): string {
@@ -30,29 +31,33 @@ function summarizeFallbackReason(raw: string): string {
 interface SidebarRailProps {
   session: ReviewSession;
   activeGroupId: string;
-  reviewedIds: Set<string>;
   mobileOpen: boolean;
   onSelectGroup: (id: string, hunkId?: string) => void;
   onCloseMobile: () => void;
   onRetryAi?: () => void;
-  onOpenSourceDialog?: () => void;
+  onOpenSettingsDialog?: () => void;
+  onOpenPrStatusDialog?: () => void;
 }
 
 export function SidebarRail({
   session,
   activeGroupId,
-  reviewedIds,
   mobileOpen,
   onSelectGroup,
   onCloseMobile,
   onRetryAi,
-  onOpenSourceDialog,
+  onOpenSettingsDialog,
+  onOpenPrStatusDialog,
 }: SidebarRailProps) {
   const [railMode, setRailMode] = useState<'feature' | 'file'>('feature');
   const [showErrorDetail, setShowErrorDetail] = useState(false);
 
   const featureGroups = session.groups.filter((g) => g.kind === 'feature');
   const noiseGroups = session.groups.filter((g) => g.kind === 'noise');
+  const showOverview =
+    session.meta.kind === 'github-pr' ||
+    Boolean(session.meta.body) ||
+    (session.meta.commitMessages?.length ?? 0) > 0;
   const coveragePct =
     session.coverage.totalHunks === 0
       ? 100
@@ -101,7 +106,6 @@ export function SidebarRail({
 
   const renderItem = (group: FeatureGroup) => {
     const isActive = group.id === activeGroupId;
-    const isReviewed = reviewedIds.has(group.id);
     const total =
       group.logicHunkIds.length + group.testHunkIds.length + group.noiseHunkIds.length;
 
@@ -109,7 +113,7 @@ export function SidebarRail({
       <button
         key={group.id}
         type="button"
-        className={`group-item${isActive ? ' active' : ''}${isReviewed ? ' reviewed' : ''}${
+        className={`group-item${isActive ? ' active' : ''}${
           group.kind === 'noise' ? ' noise' : ''
         }`}
         aria-current={isActive ? 'page' : undefined}
@@ -120,12 +124,8 @@ export function SidebarRail({
       >
         <div className="group-item-top">
           <div className="group-title-wrap">
-            {group.kind === 'noise' ? (
-              <Filter size={13} strokeWidth={1.75} className="group-check" />
-            ) : isReviewed ? (
-              <CheckCircle2 size={14} strokeWidth={1.85} className="group-check" />
-            ) : (
-              <Circle size={14} strokeWidth={1.6} className="group-check" />
+            {group.kind === 'noise' && (
+              <FilterIcon size={ICON_SIZE.xs} className="group-check" />
             )}
             <span className="group-item-title">{group.title}</span>
           </div>
@@ -152,24 +152,17 @@ export function SidebarRail({
       <aside className={`rail${mobileOpen ? ' open' : ''}`} aria-label="기능별 변경 목록">
         <div className="rail-header">
           <div className="brand-row">
-            <span className="brand-name">
-              <Layers size={14} strokeWidth={1.85} />
-              pr-chapter
-            </span>
-            <div className="brand-tags">
-              {session.cached && <span className="cache-pill">캐시</span>}
-              {session.meta.isSynthetic && <span className="synthetic-pill">샘플</span>}
-            </div>
+            <span className="brand-name">pr-chapter</span>
+            {session.meta.isSynthetic && (
+              <div className="brand-tags">
+                <span className="synthetic-pill">샘플</span>
+              </div>
+            )}
           </div>
 
           <h2 className="pr-heading">{session.meta.title}</h2>
           <div className="pr-sub" title={session.meta.subtitle}>
-            <GitPullRequest
-              size={11}
-              strokeWidth={1.75}
-              style={{ verticalAlign: '-1px', marginRight: 5 }}
-            />
-            {session.meta.prNumber ? `#${session.meta.prNumber} ` : ''}
+            {session.meta.prNumber ? `#${session.meta.prNumber} · ` : ''}
             {session.meta.subtitle}
           </div>
 
@@ -186,6 +179,23 @@ export function SidebarRail({
             </span>
           </div>
         </div>
+
+        {showOverview && (
+          <div className="rail-overview-wrap">
+            <button
+              type="button"
+              className={`rail-overview-btn${activeGroupId === OVERVIEW_GROUP_ID ? ' active' : ''}`}
+              aria-current={activeGroupId === OVERVIEW_GROUP_ID ? 'page' : undefined}
+              onClick={() => {
+                onSelectGroup(OVERVIEW_GROUP_ID);
+                onCloseMobile();
+              }}
+            >
+              <FileIcon size={ICON_SIZE.xs} className="shrink-0" />
+              <span>PR 개요</span>
+            </button>
+          </div>
+        )}
 
         <div className="rail-tabs" role="tablist" aria-label="목록 보기 방식">
           <button
@@ -234,7 +244,7 @@ export function SidebarRail({
                 >
                   <div className="file-item-top">
                     <span className="file-item-name" title={file.filePath}>
-                      <FileCode2 size={13} strokeWidth={1.75} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
+                      <FileCodeIcon size={ICON_SIZE.xs} className="shrink-0 text-ink-muted" />
                       {name}
                     </span>
                     <span className="hunk-delta">
@@ -253,21 +263,10 @@ export function SidebarRail({
         </nav>
 
         <div className="rail-footer">
-          <div className="rail-footer-row">
-            <span>{session.engineLabel}</span>
-            <span>
-              {featureGroups.filter((g) => reviewedIds.has(g.id)).length}/{featureGroups.length}{' '}
-              완료
-            </span>
-          </div>
-          <div className="rail-footer-meta">
-            <span>심볼 설명 {Object.keys(session.symbolNotes ?? {}).length}개</span>
-            {session.cached && <span>· 캐시됨</span>}
-          </div>
           {session.aiFallbackReason && (
             <div className="rail-fallback-card" role="status">
               <div className="rail-fallback-head">
-                <AlertCircle size={13} strokeWidth={2} className="rail-fallback-icon" />
+                <AlertIcon size={ICON_SIZE.xs} className="rail-fallback-icon" />
                 <span className="rail-fallback-title">
                   {summarizeFallbackReason(session.aiFallbackReason)}
                 </span>
@@ -275,12 +274,12 @@ export function SidebarRail({
               <div className="rail-fallback-actions">
                 {onRetryAi && (
                   <button type="button" className="rail-inline-btn" onClick={onRetryAi}>
-                    <RotateCcw size={11} strokeWidth={2} />
+                    <SyncIcon size={ICON_SIZE.xs} />
                     <span>재시도</span>
                   </button>
                 )}
-                {onOpenSourceDialog && (
-                  <button type="button" className="rail-inline-btn" onClick={onOpenSourceDialog}>
+                {onOpenSettingsDialog && (
+                  <button type="button" className="rail-inline-btn" onClick={onOpenSettingsDialog}>
                     엔진 변경
                   </button>
                 )}
@@ -297,11 +296,44 @@ export function SidebarRail({
               )}
             </div>
           )}
-          <div className="kbd-hints">
-            <span>j/k 이동</span>
-            <span>r 완료</span>
-            <span>t 테스트</span>
-            <span>⌘K 검색</span>
+
+          <div className="rail-footer-bar">
+            <div className="rail-footer-actions">
+              {session.meta.kind === 'github-pr' && onOpenPrStatusDialog && (
+                <button
+                  type="button"
+                  className="rail-util-btn rail-mobile-only"
+                  onClick={() => {
+                    onCloseMobile();
+                    onOpenPrStatusDialog();
+                  }}
+                >
+                  <GitMergeIcon size={ICON_SIZE.xs} />
+                  <span>PR · 머지</span>
+                </button>
+              )}
+              {onOpenSettingsDialog && (
+                <button
+                  type="button"
+                  className="rail-util-btn"
+                  title="AI 엔진 · 모델 · 캐시 설정"
+                  onClick={() => {
+                    onCloseMobile();
+                    onOpenSettingsDialog();
+                  }}
+                >
+                  <GearIcon size={ICON_SIZE.xs} />
+                  <span>AI 설정</span>
+                </button>
+              )}
+            </div>
+            <span className="rail-kbd-hint" aria-label="키보드 단축키">
+              <span>j/k 이동</span>
+              <span aria-hidden="true">·</span>
+              <span>t 테스트</span>
+              <span aria-hidden="true">·</span>
+              <span>⌘K 검색</span>
+            </span>
           </div>
         </div>
       </aside>

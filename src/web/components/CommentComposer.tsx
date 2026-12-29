@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MessageSquarePlus } from 'lucide-react';
+import { CommentDiscussionIcon } from '@primer/octicons-react';
 import type { CommentSide } from '../../shared/types';
 import { MarkdownBody } from './MarkdownBody';
 
@@ -47,7 +47,7 @@ export function CommentComposer({
     <div className="comment-composer">
       <div className="comment-composer-top">
         <div className="comment-composer-meta">
-          <MessageSquarePlus size={13} strokeWidth={1.75} />
+          <CommentDiscussionIcon size={13} />
           <span>
             {filePath}:{rangeLabel} · {sideLabel}
           </span>
@@ -79,6 +79,7 @@ export function CommentComposer({
         <textarea
           ref={textareaRef}
           className="comment-textarea"
+          aria-label="코멘트 내용"
           rows={4}
           placeholder="Markdown 지원: ```ts 코드 블록, 표, 체크리스트, ![설명](URL) (Cmd+Enter 저장, Esc 취소)"
           value={body}

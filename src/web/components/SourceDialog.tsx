@@ -1,30 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X } from 'lucide-react';
+import { XIcon } from '@primer/octicons-react';
 import type { PrListItem, ReviewSession } from '../../shared/types';
 import { CustomSelect } from './CustomSelect';
+import { Button, ICON_SIZE } from './ui';
 
 interface SourceDialogProps {
   open: boolean;
   session: ReviewSession;
   onClose: () => void;
   onApply: (payload: {
-    source: 'current' | 'pr' | 'git' | 'demo';
+    source: 'pr' | 'git' | 'demo';
     prRef?: string;
     base?: string;
-    engine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
-    noCache: boolean;
   }) => Promise<void>;
 }
 
 export function SourceDialog({ open, session, onClose, onApply }: SourceDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [source, setSource] = useState<'current' | 'pr' | 'git' | 'demo'>('pr');
+  const [source, setSource] = useState<'pr' | 'git' | 'demo'>('pr');
   const [prRef, setPrRef] = useState('');
   const [base, setBase] = useState('');
-  const [engine, setEngine] = useState<'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none'>('auto');
-  const [noCache, setNoCache] = useState(false);
-  const [submitting] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [prFilter, setPrFilter] = useState<'all' | 'review-requested'>('review-requested');
   const [prList, setPrList] = useState<PrListItem[]>([]);
@@ -64,31 +59,25 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
     if (!el) return;
     if (open && !el.open) {
       setError(null);
+      if (session.meta.kind === 'github-pr' && session.meta.prNumber) {
+        setPrRef(String(session.meta.prNumber));
+      }
       el.showModal();
     } else if (!open && el.open) {
       el.close();
     }
-  }, [open]);
+  }, [open, session.meta.kind, session.meta.prNumber]);
 
-  useEffect(() => {
-    if (!submitting) {
-      setElapsedSec(0);
+  const submitSource = (nextSource: 'pr' | 'git' | 'demo', nextPrRef?: string) => {
+    const ref = (nextPrRef ?? prRef).trim();
+    if (nextSource === 'pr' && !ref) {
+      setError('PR 번호 또는 URL을 입력하거나 목록에서 선택하세요.');
       return;
     }
-    const timer = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [submitting]);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
     setError(null);
-    const payload = { source, prRef, base, engine, noCache };
     onClose();
-    void onApply(payload);
+    void onApply({ source: nextSource, prRef: ref, base: base.trim() });
   };
-
-  const has = (bin: 'agy' | 'claude' | 'gemini' | 'codex') =>
-    session.availableCliEngines.includes(bin);
 
   return (
     <dialog
@@ -102,25 +91,33 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
         if (e.target === dialogRef.current) onClose();
       }}
     >
-      <form className="dialog-inner" onSubmit={handleSubmit}>
+      <form
+        className="dialog-inner"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submitSource(source);
+        }}
+      >
         <div className="dialog-head">
-          <h2 className="dialog-title">PR 소스 및 로컬 AI CLI 설정</h2>
+          <h2 className="dialog-title">PR 전환</h2>
           <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
-            <X size={16} strokeWidth={1.75} />
+            <XIcon size={ICON_SIZE.md} />
           </button>
         </div>
 
         <div className="field">
-          <label htmlFor="pr-source-select">변경 내역 소스</label>
+          <label htmlFor="pr-source-select">소스</label>
           <CustomSelect
             id="pr-source-select"
             value={source}
-            onChange={setSource}
+            onChange={(value) => {
+              setError(null);
+              setSource(value);
+            }}
             options={[
-              { value: 'current', label: '현재 열린 변경 내역 다시 분류' },
-              { value: 'git', label: '현재 저장소 로컬 git diff 불러오기' },
-              { value: 'pr', label: 'GitHub PR 번호 또는 URL (gh CLI)' },
-              { value: 'demo', label: '샘플 데모 PR로 전환' },
+              { value: 'pr', label: 'GitHub PR (gh CLI)' },
+              { value: 'git', label: '로컬 git diff' },
+              { value: 'demo', label: '샘플 데모 PR' },
             ]}
           />
         </div>
@@ -133,8 +130,10 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
               type="text"
               placeholder="예: 418 또는 아래 목록에서 선택"
               value={prRef}
-              onChange={(e) => setPrRef(e.target.value)}
-              required
+              onChange={(e) => {
+                setError(null);
+                setPrRef(e.target.value);
+              }}
             />
 
             <div className="pr-picker">
@@ -167,7 +166,7 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
                       <button
                         type="button"
                         className={`pr-picker-item${prRef === String(item.number) ? ' active' : ''}`}
-                        onClick={() => setPrRef(String(item.number))}
+                        onClick={() => submitSource('pr', String(item.number))}
                       >
                         <span className="pr-picker-title">
                           #{item.number} {item.title}
@@ -198,72 +197,15 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
           </div>
         )}
 
-        {source !== 'demo' && (
-          <>
-            <div className="field">
-              <label htmlFor="ai-engine-select">로컬 AI CLI 엔진</label>
-              <CustomSelect
-                id="ai-engine-select"
-                value={engine}
-                onChange={setEngine}
-                options={[
-                  {
-                    value: 'auto',
-                    label: `자동 선택 (${session.availableCliEngines.join(', ') || '규칙 기반'})`,
-                  },
-                  {
-                    value: 'agy',
-                    label: has('agy') ? 'Antigravity CLI (agy)' : 'Antigravity CLI (미설치)',
-                    disabled: !has('agy'),
-                  },
-                  {
-                    value: 'claude',
-                    label: has('claude') ? 'Claude CLI' : 'Claude CLI (미설치)',
-                    disabled: !has('claude'),
-                  },
-                  {
-                    value: 'gemini',
-                    label: has('gemini') ? 'Gemini CLI' : 'Gemini CLI (미설치)',
-                    disabled: !has('gemini'),
-                  },
-                  {
-                    value: 'codex',
-                    label: has('codex') ? 'Codex CLI' : 'Codex CLI (미설치)',
-                    disabled: !has('codex'),
-                  },
-                  {
-                    value: 'none',
-                    label: '규칙 기반 로컬 분류만 사용 (AI 호출 안 함)',
-                  },
-                ]}
-              />
-            </div>
-
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={noCache}
-                onChange={(e) => setNoCache(e.target.checked)}
-              />
-              <span>로컬 분석 캐시 무시하고 다시 분석</span>
-            </label>
-          </>
-        )}
-
         {error && <div className="error-banner">{error}</div>}
 
         <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose} disabled={submitting}>
+          <Button variant="ghost" onClick={onClose}>
             취소
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={submitting}>
-            <RefreshCw size={13} strokeWidth={2} className={submitting ? 'spin' : undefined} />
-            <span>
-              {submitting
-                ? `${engine === 'none' ? '규칙 기반 분류' : engine === 'auto' ? 'AI 분석' : `${engine} 분석`} 중 · ${elapsedSec}s`
-                : '적용'}
-            </span>
-          </button>
+          </Button>
+          <Button type="submit" variant="primary">
+            열기
+          </Button>
         </div>
       </form>
     </dialog>
