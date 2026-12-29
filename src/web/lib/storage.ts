@@ -2,7 +2,6 @@ import type { InlineCommentDraft, ThemeId, ViewMode } from '../../shared/types';
 
 const THEME_KEY = 'pr-chapter:theme';
 const VIEW_MODE_KEY = 'pr-chapter:view-mode';
-const REVIEWED_PREFIX = 'pr-chapter:reviewed:';
 const COMMENTS_PREFIX = 'pr-chapter:comments:';
 
 export function loadSavedTheme(): ThemeId {
@@ -44,28 +43,6 @@ export function loadViewMode(): ViewMode {
 export function saveViewMode(mode: ViewMode): void {
   try {
     localStorage.setItem(VIEW_MODE_KEY, mode);
-  } catch {
-    // ignore
-  }
-}
-
-export function loadReviewedGroups(sessionKey: string): Set<string> {
-  try {
-    const raw = localStorage.getItem(`${REVIEWED_PREFIX}${sessionKey}`);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) {
-      return new Set(parsed.filter((x): x is string => typeof x === 'string'));
-    }
-  } catch {
-    // ignore
-  }
-  return new Set();
-}
-
-export function saveReviewedGroups(sessionKey: string, ids: Set<string>): void {
-  try {
-    localStorage.setItem(`${REVIEWED_PREFIX}${sessionKey}`, JSON.stringify(Array.from(ids)));
   } catch {
     // ignore
   }

@@ -1,62 +1,79 @@
-import { useMemo, useState } from 'react';
+import { useLanguage } from '../lib/i18n';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
-  CheckCircle2,
-  Circle,
-  FileCode2,
-  Filter,
-  GitPullRequest,
-  Layers,
-  RotateCcw,
-} from 'lucide-react';
-import type { FeatureGroup, ReviewSession } from '../../shared/types';
+  ChevronRightIcon,
+  FileCodeIcon,
+  FilterIcon,
+  GearIcon,
+  GitMergeIcon,
+  HomeIcon,
+  XIcon,
+} from '@primer/octicons-react';
+import { useReviewWorkspace } from '../context/ReviewWorkspaceContext';
+import { Badge, Button, cn, ICON_SIZE } from './ui';
+import { OVERVIEW_GROUP_ID } from './PrOverview';
+import type { FeatureGroup } from '../../shared/types';
 
-function summarizeFallbackReason(raw: string): string {
-  const lower = raw.toLowerCase();
-  const engineMatch = raw.match(/\b(claude|gemini|codex|agy)\b/i);
-  const engine = engineMatch ? engineMatch[1] : 'AI';
-  if (lower.includes('oauth') || lower.includes('authenticate') || lower.includes('login')) {
-    return `${engine} 인증이 만료되었습니다`;
-  }
-  if (lower.includes('timed out') || lower.includes('timeout')) {
-    return `${engine} 응답 시간이 초과되었습니다`;
-  }
-  if (lower.includes('json') || lower.includes('parse')) {
-    return `${engine} 응답 형식을 읽지 못했습니다`;
-  }
-  return `${engine} CLI 실행에 실패했습니다`;
-}
+const RAIL_ITEM_CLASS =
+  'flex w-full cursor-pointer flex-col gap-[3px] rounded-md border-0 bg-transparent px-3 py-[9px] text-left text-inherit transition-colors duration-120 hover:bg-elevated';
 
-interface SidebarRailProps {
-  session: ReviewSession;
-  activeGroupId: string;
-  reviewedIds: Set<string>;
-  mobileOpen: boolean;
-  onSelectGroup: (id: string, hunkId?: string) => void;
-  onCloseMobile: () => void;
-  onRetryAi?: () => void;
-  onOpenSourceDialog?: () => void;
-}
+const RAIL_TAB_CLASS =
+  'relative cursor-pointer border-0 bg-transparent py-[9px] text-sm font-medium text-ink-muted transition-colors duration-120 hover:text-ink-primary';
 
-export function SidebarRail({
-  session,
-  activeGroupId,
-  reviewedIds,
-  mobileOpen,
-  onSelectGroup,
-  onCloseMobile,
-  onRetryAi,
-  onOpenSourceDialog,
-}: SidebarRailProps) {
+export function SidebarRail() {
+  const {
+    session,
+    activeGroupId,
+    mobileRailOpen,
+    isMobileViewport,
+    switchingTargetLabel,
+    selectGroup: onSelectGroup,
+    goHome: onGoHome,
+    closeMobileRail: onCloseMobile,
+    openModal,
+  } = useReviewWorkspace();
+  const mobileOpen = mobileRailOpen && isMobileViewport;
+  const onOpenSettingsDialog = () => openModal('settings');
+  const onOpenPrStatusDialog = () => openModal('prStatus');
+  const { t } = useLanguage();
   const [railMode, setRailMode] = useState<'feature' | 'file'>('feature');
-  const [showErrorDetail, setShowErrorDetail] = useState(false);
+  const coverageId = useId();
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const railRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (mobileOpen) closeButtonRef.current?.focus();
+  }, [mobileOpen]);
 
   const featureGroups = session.groups.filter((g) => g.kind === 'feature');
   const noiseGroups = session.groups.filter((g) => g.kind === 'noise');
+  const showOverview =
+    session.meta.kind === 'github-pr' ||
+    Boolean(session.meta.body) ||
+    (session.meta.commitMessages?.length ?? 0) > 0;
   const coveragePct =
     session.coverage.totalHunks === 0
       ? 100
       : Math.round((session.coverage.mappedHunks / session.coverage.totalHunks) * 100);
+  const isOverviewActive = activeGroupId === OVERVIEW_GROUP_ID;
+  const coverageSummary = (
+    <span
+      className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-mono text-xs text-ink-muted"
+      id={coverageId}
+    >
+      <span>
+        <strong className="font-semibold text-ink-primary">
+          {session.coverage.mappedHunks}/{session.coverage.totalHunks}
+        </strong>{' '}
+        {t('hunks · 매핑')}{' '}
+        <span className="font-semibold text-success">{coveragePct}%</span>
+      </span>
+      <span className="inline-flex gap-1.5">
+        <span className="text-success">+{session.coverage.totalAdditions}</span>
+        <span className="text-danger">-{session.coverage.totalDeletions}</span>
+      </span>
+    </span>
+  );
 
   const fileEntries = useMemo(() => {
     const map = new Map<
@@ -86,7 +103,7 @@ export function SidebarRail({
           map.set(h.filePath, {
             filePath: h.filePath,
             groupId: g.id,
-            groupTitle: g.kind === 'noise' ? '노이즈' : g.title,
+            groupTitle: g.kind === 'noise' ? t('노이즈') : g.title,
             firstHunkId: hid,
             hunkCount: 1,
             additions: h.additions,
@@ -97,11 +114,10 @@ export function SidebarRail({
     }
 
     return Array.from(map.values()).sort((a, b) => a.filePath.localeCompare(b.filePath));
-  }, [session]);
+  }, [session, t]);
 
   const renderItem = (group: FeatureGroup) => {
     const isActive = group.id === activeGroupId;
-    const isReviewed = reviewedIds.has(group.id);
     const total =
       group.logicHunkIds.length + group.testHunkIds.length + group.noiseHunkIds.length;
 
@@ -109,36 +125,49 @@ export function SidebarRail({
       <button
         key={group.id}
         type="button"
-        className={`group-item${isActive ? ' active' : ''}${isReviewed ? ' reviewed' : ''}${
-          group.kind === 'noise' ? ' noise' : ''
-        }`}
+        className={cn(
+          RAIL_ITEM_CLASS,
+          isActive && 'bg-surface',
+          group.kind === 'noise' && !isActive && 'opacity-[0.78]',
+        )}
         aria-current={isActive ? 'page' : undefined}
         onClick={() => {
           onSelectGroup(group.id);
-          onCloseMobile();
+          if (mobileOpen) onCloseMobile();
         }}
       >
-        <div className="group-item-top">
-          <div className="group-title-wrap">
-            {group.kind === 'noise' ? (
-              <Filter size={13} strokeWidth={1.75} className="group-check" />
-            ) : isReviewed ? (
-              <CheckCircle2 size={14} strokeWidth={1.85} className="group-check" />
-            ) : (
-              <Circle size={14} strokeWidth={1.6} className="group-check" />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {group.kind === 'noise' && (
+              <FilterIcon
+                size={ICON_SIZE.xs}
+                className={cn('shrink-0', isActive ? 'text-accent' : 'text-ink-faint')}
+              />
             )}
-            <span className="group-item-title">{group.title}</span>
+            <span
+              className={cn(
+                'overflow-hidden text-ellipsis whitespace-nowrap text-md leading-[1.35]',
+                isActive ? 'font-semibold text-ink-primary' : 'font-medium text-ink-body',
+              )}
+            >
+              {group.title}
+            </span>
           </div>
-          <span className="group-item-count">{total}</span>
+          <span className="shrink-0 font-mono text-xs text-ink-faint">{total}</span>
         </div>
 
-        <div className="group-item-meta">
+        <div
+          className={cn(
+            'text-xs text-ink-muted',
+            group.kind === 'noise' && 'pl-[21px]',
+          )}
+        >
           {group.kind === 'noise' ? (
-            <span>자동 분리됨</span>
+            <span>{t('자동 분리됨')}</span>
           ) : (
             <span>
-              로직 {group.logicHunkIds.length}
-              {group.testHunkIds.length > 0 ? ` · 테스트 ${group.testHunkIds.length}` : ''}
+              {t('로직 {0}', group.logicHunkIds.length)}
+              {group.testHunkIds.length > 0 ? t(' · 테스트 {0}', group.testHunkIds.length) : ''}
             </span>
           )}
         </div>
@@ -148,160 +177,246 @@ export function SidebarRail({
 
   return (
     <>
-      {mobileOpen && <div className="rail-backdrop" onClick={onCloseMobile} aria-hidden="true" />}
-      <aside className={`rail${mobileOpen ? ' open' : ''}`} aria-label="기능별 변경 목록">
-        <div className="rail-header">
-          <div className="brand-row">
-            <span className="brand-name">
-              <Layers size={14} strokeWidth={1.85} />
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        id="review-navigation"
+        ref={railRef}
+        data-rail-open={mobileOpen ? 'true' : undefined}
+        className={cn(
+          'sticky top-0 flex h-screen min-w-0 flex-col border-r border-border-subtle bg-rail',
+          'max-[960px]:fixed max-[960px]:inset-y-0 max-[960px]:left-0 max-[960px]:z-[60] max-[960px]:w-rail max-[960px]:transition-transform max-[960px]:duration-200 max-[960px]:ease-out',
+          mobileOpen ? 'max-[960px]:translate-x-0' : 'max-[960px]:-translate-x-full',
+        )}
+        aria-label={t('기능별 변경 목록')}
+        role={mobileOpen ? 'dialog' : undefined}
+        aria-modal={mobileOpen || undefined}
+        inert={isMobileViewport && !mobileOpen}
+        onKeyDown={(event) => {
+          if (!mobileOpen) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            onCloseMobile();
+            return;
+          }
+          if (event.key !== 'Tab' || !railRef.current) return;
+          const controls = [...railRef.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+            .filter((button) => button.getClientRects().length > 0);
+          const boundary = event.shiftKey ? controls.at(0) : controls.at(-1);
+          if (document.activeElement !== boundary) return;
+          event.preventDefault();
+          (event.shiftKey ? controls.at(-1) : controls.at(0))?.focus();
+        }}
+      >
+        <div className="px-4 pt-4 pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold tracking-[-0.01em] text-ink-primary">
               pr-chapter
             </span>
-            <div className="brand-tags">
-              {session.cached && <span className="cache-pill">캐시</span>}
-              {session.meta.isSynthetic && <span className="synthetic-pill">샘플</span>}
+            <div className="inline-flex items-center gap-1">
+              {!switchingTargetLabel && session.meta.isSynthetic && !mobileOpen && (
+                <div className="inline-flex items-center gap-1">
+                  <Badge variant="warn">{t('샘플')}</Badge>
+                </div>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                className="text-ink-muted hover:bg-hover hover:text-ink-primary max-[960px]:h-8 max-[960px]:w-8"
+                aria-label={t('홈으로 이동')}
+                title={t('홈으로 이동')}
+                onClick={() => {
+                  onGoHome();
+                  if (mobileOpen) onCloseMobile();
+                }}
+              >
+                <HomeIcon size={ICON_SIZE.sm} />
+              </Button>
+              {mobileOpen && (
+                <button
+                  ref={closeButtonRef}
+                  type="button"
+                  className="ms-auto inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent text-ink-muted hover:bg-hover hover:text-ink-primary"
+                  aria-label={t('기능 목록 닫기')}
+                  onClick={onCloseMobile}
+                >
+                  <XIcon size={ICON_SIZE.sm} />
+                </button>
+              )}
             </div>
           </div>
 
-          <h2 className="pr-heading">{session.meta.title}</h2>
-          <div className="pr-sub" title={session.meta.subtitle}>
-            <GitPullRequest
-              size={11}
-              strokeWidth={1.75}
-              style={{ verticalAlign: '-1px', marginRight: 5 }}
-            />
-            {session.meta.prNumber ? `#${session.meta.prNumber} ` : ''}
-            {session.meta.subtitle}
-          </div>
-
-          <div className="coverage-line" aria-label="변경 블록 매핑 현황">
-            <span className="coverage-main">
-              <strong>
-                {session.coverage.mappedHunks}/{session.coverage.totalHunks}
-              </strong>{' '}
-              hunks · <span className="coverage-pct">{coveragePct}%</span>
-            </span>
-            <span className="coverage-delta">
-              <span className="stat-add">+{session.coverage.totalAdditions}</span>
-              <span className="stat-del">-{session.coverage.totalDeletions}</span>
-            </span>
-          </div>
-        </div>
-
-        <div className="rail-tabs" role="tablist" aria-label="목록 보기 방식">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={railMode === 'feature'}
-            className={`rail-tab${railMode === 'feature' ? ' active' : ''}`}
-            onClick={() => setRailMode('feature')}
-          >
-            기능별 {featureGroups.length}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={railMode === 'file'}
-            className={`rail-tab${railMode === 'file' ? ' active' : ''}`}
-            onClick={() => setRailMode('file')}
-          >
-            파일별 {fileEntries.length}
-          </button>
-        </div>
-
-        <nav className="rail-list">
-          {railMode === 'feature' ? (
+          {switchingTargetLabel ? (
             <>
-              {featureGroups.map(renderItem)}
-              {noiseGroups.length > 0 && (
-                <>
-                  <hr className="rail-divider" />
-                  {noiseGroups.map(renderItem)}
-                </>
-              )}
+              <h2 className="mt-3 text-base font-semibold leading-[1.4] text-ink-primary [text-wrap:balance]">
+                {switchingTargetLabel}
+              </h2>
+              <div className="font-mono text-xs leading-[1.45] text-ink-body [overflow-wrap:anywhere]">
+                {t('새 변경 내역 분석 중...')}
+              </div>
             </>
           ) : (
-            fileEntries.map((file) => {
-              const name = file.filePath.split('/').pop() ?? file.filePath;
-              return (
+            <>
+              <h2 className="mt-3 text-base font-semibold leading-[1.4] text-ink-primary [text-wrap:balance]">
+                {session.meta.title}
+              </h2>
+
+              {showOverview ? (
                 <button
-                  key={file.filePath}
                   type="button"
-                  className={`file-item${activeGroupId === file.groupId ? ' in-active-group' : ''}`}
+                  className={cn(
+                    'mt-3 grid w-full cursor-pointer gap-1 rounded-md border border-border-subtle px-2.5 py-2 text-left text-sm font-medium transition-colors duration-120 hover:border-border-strong hover:bg-hover hover:text-ink-primary',
+                    isOverviewActive
+                      ? 'border-border-strong bg-surface font-semibold text-ink-primary'
+                      : 'bg-transparent text-ink-body',
+                  )}
+                  aria-label={t('PR 개요')}
+                  aria-describedby={coverageId}
+                  aria-current={isOverviewActive ? 'page' : undefined}
                   onClick={() => {
-                    onSelectGroup(file.groupId, file.firstHunkId);
-                    onCloseMobile();
+                    onSelectGroup(OVERVIEW_GROUP_ID);
+                    if (mobileOpen) onCloseMobile();
                   }}
                 >
-                  <div className="file-item-top">
-                    <span className="file-item-name" title={file.filePath}>
-                      <FileCode2 size={13} strokeWidth={1.75} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
-                      {name}
-                    </span>
-                    <span className="hunk-delta">
-                      <span className="stat-add">+{file.additions}</span>
-                      <span className="stat-del">-{file.deletions}</span>
-                    </span>
-                  </div>
-                  <div className="file-item-meta">
-                    <span className="file-item-dir">{file.filePath}</span>
-                    <span className="file-group-label">{file.groupTitle}</span>
-                  </div>
+                  <span className="flex items-center justify-between gap-2">
+                    {t('PR 개요')}
+                    <ChevronRightIcon size={ICON_SIZE.xs} className="text-ink-muted" aria-hidden="true" />
+                  </span>
+                  {coverageSummary}
                 </button>
-              );
-            })
+              ) : (
+                <div className="mt-3 border-t border-border-subtle pt-3">{coverageSummary}</div>
+              )}
+            </>
           )}
-        </nav>
+        </div>
 
-        <div className="rail-footer">
-          <div className="rail-footer-row">
-            <span>{session.engineLabel}</span>
-            <span>
-              {featureGroups.filter((g) => reviewedIds.has(g.id)).length}/{featureGroups.length}{' '}
-              완료
-            </span>
+        {switchingTargetLabel ? (
+          <div className="grid flex-1 content-start gap-6 overflow-y-auto p-4" aria-hidden="true">
+            <span className="block h-2 w-[72%] rounded-full bg-border-strong" />
+            <span className="block h-2 w-[58%] rounded-full bg-border-strong" />
+            <span className="block h-2 w-[66%] rounded-full bg-border-strong" />
           </div>
-          <div className="rail-footer-meta">
-            <span>심볼 설명 {Object.keys(session.symbolNotes ?? {}).length}개</span>
-            {session.cached && <span>· 캐시됨</span>}
-          </div>
-          {session.aiFallbackReason && (
-            <div className="rail-fallback-card" role="status">
-              <div className="rail-fallback-head">
-                <AlertCircle size={13} strokeWidth={2} className="rail-fallback-icon" />
-                <span className="rail-fallback-title">
-                  {summarizeFallbackReason(session.aiFallbackReason)}
-                </span>
-              </div>
-              <div className="rail-fallback-actions">
-                {onRetryAi && (
-                  <button type="button" className="rail-inline-btn" onClick={onRetryAi}>
-                    <RotateCcw size={11} strokeWidth={2} />
-                    <span>재시도</span>
-                  </button>
+        ) : (
+          <>
+            <div className="flex gap-4 border-b border-border-subtle px-4" role="group" aria-label={t('목록 보기 방식')}>
+              <button
+                type="button"
+                aria-pressed={railMode === 'feature'}
+                className={cn(
+                  RAIL_TAB_CLASS,
+                  railMode === 'feature' &&
+                    'font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-[2px] after:bg-accent after:content-[""]',
                 )}
-                {onOpenSourceDialog && (
-                  <button type="button" className="rail-inline-btn" onClick={onOpenSourceDialog}>
-                    엔진 변경
-                  </button>
+                onClick={() => setRailMode('feature')}
+              >
+                {t('기능별 {0}', featureGroups.length)}
+              </button>
+              <button
+                type="button"
+                aria-pressed={railMode === 'file'}
+                className={cn(
+                  RAIL_TAB_CLASS,
+                  railMode === 'file' &&
+                    'font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-[2px] after:bg-accent after:content-[""]',
                 )}
+                onClick={() => setRailMode('file')}
+              >
+                {t('파일별 {0}', fileEntries.length)}
+              </button>
+            </div>
+
+            <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2 max-[960px]:overscroll-y-contain">
+              {railMode === 'feature' ? (
+                <>
+                  {featureGroups.map(renderItem)}
+                  {noiseGroups.length > 0 && (
+                    <>
+                      <hr className="m-2 border-0 border-t border-border-subtle" />
+                      {noiseGroups.map(renderItem)}
+                    </>
+                  )}
+                </>
+              ) : (
+                fileEntries.map((file) => {
+                  const name = file.filePath.split('/').pop() ?? file.filePath;
+                  return (
+                    <button
+                      key={file.filePath}
+                      type="button"
+                      className={cn(
+                        RAIL_ITEM_CLASS,
+                        activeGroupId === file.groupId && 'bg-surface',
+                      )}
+                      onClick={() => {
+                        onSelectGroup(file.groupId, file.firstHunkId);
+                        if (mobileOpen) onCloseMobile();
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="inline-flex min-w-0 items-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-sm font-medium text-ink-primary"
+                          title={file.filePath}
+                        >
+                          <FileCodeIcon size={ICON_SIZE.xs} className="shrink-0 text-ink-muted" />
+                          {name}
+                        </span>
+                        <span className="inline-flex shrink-0 gap-1.5 font-mono text-xs">
+                          <span className="text-success">+{file.additions}</span>
+                          <span className="text-danger">-{file.deletions}</span>
+                        </span>
+                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-1.5 pl-[19px]">
+                        <span className="overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-ink-faint">
+                          {file.filePath}
+                        </span>
+                        <span className="shrink-0 text-xs text-accent">{file.groupTitle}</span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </nav>
+          </>
+        )}
+
+        <div className="flex flex-col gap-2 border-t border-border-subtle px-4 py-3 text-xs text-ink-faint">
+          <div className="flex flex-col gap-1.5 max-[960px]:gap-1">
+            <div className="flex items-center gap-1.5 max-[960px]:w-full">
+              {!switchingTargetLabel && session.meta.kind === 'github-pr' && onOpenPrStatusDialog && (
                 <button
                   type="button"
-                  className="rail-inline-btn muted"
-                  onClick={() => setShowErrorDetail((v) => !v)}
+                  className="hidden h-[30px] w-full cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent bg-transparent px-2 text-sm font-medium text-ink-muted transition-colors duration-120 hover:bg-hover hover:text-ink-primary max-[960px]:inline-flex"
+                  onClick={() => {
+                    if (mobileOpen) onCloseMobile();
+                    onOpenPrStatusDialog();
+                  }}
                 >
-                  {showErrorDetail ? '닫기' : '상세'}
+                  <GitMergeIcon size={ICON_SIZE.xs} />
+                  <span>{t('PR · 머지')}</span>
                 </button>
-              </div>
-              {showErrorDetail && (
-                <pre className="rail-fallback-detail">{session.aiFallbackReason}</pre>
+              )}
+              {onOpenSettingsDialog && (
+                <button
+                  type="button"
+                  className="inline-flex h-[30px] w-full cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent bg-transparent px-2 text-sm font-medium text-ink-muted transition-colors duration-120 hover:bg-hover hover:text-ink-primary"
+                  title={t('저장소 · AI · 단축키 설정')}
+                  onClick={() => {
+                    if (mobileOpen) onCloseMobile();
+                    onOpenSettingsDialog();
+                  }}
+                >
+                  <GearIcon size={ICON_SIZE.xs} />
+                  <span>{t('설정')}</span>
+                </button>
               )}
             </div>
-          )}
-          <div className="kbd-hints">
-            <span>j/k 이동</span>
-            <span>r 완료</span>
-            <span>t 테스트</span>
-            <span>⌘K 검색</span>
           </div>
         </div>
       </aside>

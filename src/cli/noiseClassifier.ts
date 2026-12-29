@@ -19,11 +19,14 @@ const GENERATED_OR_LOCK_PATTERNS = [
 
 const CONFIG_PATTERNS = [
   /(^|\/)(\.eslintrc.*|\.prettierrc.*|tsconfig.*\.json|vite\.config\..*|package\.json|Dockerfile.*|docker-compose.*\.ya?ml)$/i,
+  /(^|\/)(settings?|config|constants?)\.[a-z0-9]+$/i,
+  /(Settings|Config)\.[a-z0-9]+$/,
   /\.(ya?ml|toml|env\.example|ini)$/i,
 ];
 
 const TYPES_PATTERNS = [
   /(^|\/)(types?|interfaces?|schemas?|models?|dto)\//i,
+  /(^|\/)(types?|interfaces?|schemas?|models?|dto)\.[a-z0-9]+$/i,
   /\.(types?|d|schema|dto)\.[a-z0-9]+$/i,
 ];
 

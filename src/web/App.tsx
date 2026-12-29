@@ -1,70 +1,87 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  CommentSide,
-  DiffHunk,
-  DiffLine,
-  HunkLayer,
-  InlineCommentDraft,
-  ReviewSession,
-  ThemeId,
-  ViewMode,
-} from '../shared/types';
+import type { AppSettings, DiffHunk, ThemeId, ViewMode } from '../shared/types';
+import { useLanguage } from './lib/i18n';
+import { loadSavedTheme, loadViewMode, saveTheme, saveViewMode } from './lib/storage';
+import { usePrHeadUpdate } from './lib/usePrHeadUpdate';
+import { usePrStatus } from './lib/usePrStatus';
+import { useViewport } from './hooks/useViewport';
+import { useEnvironmentAndSettings } from './hooks/useEnvironmentAndSettings';
+import { useInlineComments } from './hooks/useInlineComments';
+import { useAnalyzeStream } from './hooks/useAnalyzeStream';
+import { useAppShortcuts } from './hooks/useAppShortcuts';
+import { useReviewSession } from './hooks/useReviewSession';
 import {
-  loadComments,
-  loadReviewedGroups,
-  loadSavedTheme,
-  loadViewMode,
-  saveComments,
-  saveReviewedGroups,
-  saveTheme,
-  saveViewMode,
-} from './lib/storage';
+  ReviewWorkspaceProvider,
+  type ReviewWorkspaceContextValue,
+  type WorkspaceModalId,
+} from './context/ReviewWorkspaceContext';
+import { AppBootSkeleton, Callout, EmptyState, ReviewPageSkeleton } from './components/ui';
 import { SidebarRail } from './components/SidebarRail';
 import { TopBar } from './components/TopBar';
 import { FeatureBrief } from './components/FeatureBrief';
 import { HunkCard } from './components/HunkCard';
 import { CollapsibleDrawer } from './components/CollapsibleDrawer';
+import { WorkspaceBanners } from './components/WorkspaceBanners';
 import { SourceDialog } from './components/SourceDialog';
+import { HomeWorkspace } from './components/HomeWorkspace';
+import { SettingsDialog } from './components/SettingsDialog';
 import { CommandPalette } from './components/CommandPalette';
 import { ReviewSubmitDialog } from './components/ReviewSubmitDialog';
 import { PrStatusDialog } from './components/PrStatusDialog';
+import { OVERVIEW_GROUP_ID, PrOverview } from './components/PrOverview';
+import { AnalyzeProgress } from './components/AnalyzeProgress';
+import { AiFallbackBanner } from './components/AiFallbackBanner';
 
 export function App() {
-  const [session, setSession] = useState<ReviewSession | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { t } = useLanguage();
   const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
   const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
-  const [activeGroupId, setActiveGroupId] = useState<string>('');
-  const [selectedLayer, setSelectedLayer] = useState<HunkLayer | 'all'>('all');
-  const [testsOpen, setTestsOpen] = useState(false);
-  const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set());
-  const [comments, setComments] = useState<InlineCommentDraft[]>([]);
-  const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
-  const [prStatusOpen, setPrStatusOpen] = useState(false);
-  const [mobileRailOpen, setMobileRailOpen] = useState(false);
-  const [deltaOnly, setDeltaOnly] = useState(false);
-  const [analyzingEngine, setAnalyzingEngine] = useState<string | null>(null);
-  const [analyzingSec, setAnalyzingSec] = useState(0);
-  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
-  const lastAnalyzeRef = useRef<{
-    source: 'current' | 'pr' | 'git' | 'demo';
-    prRef?: string;
-    base?: string;
-    engine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
-    noCache: boolean;
-  } | null>(null);
+  const [activeModal, setActiveModal] = useState<WorkspaceModalId | null>(null);
   const readingScrollRef = useRef<HTMLDivElement | null>(null);
+  const setAnalyzeErrorRef = useRef<(err: { message: string; target?: string } | null) => void>(
+    () => {},
+  );
 
-  useEffect(() => {
-    if (!analyzingEngine) {
-      setAnalyzingSec(0);
-      return;
-    }
-    const timer = window.setInterval(() => setAnalyzingSec((s) => s + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [analyzingEngine]);
+  const viewport = useViewport();
+  const env = useEnvironmentAndSettings();
+
+  const commentsSyncRef = useRef<(next: import('../shared/types').ReviewSession) => void>(() => {});
+  const review = useReviewSession({
+    onSyncComments: useCallback((next) => commentsSyncRef.current(next), []),
+    onContextError: useCallback((message) => setAnalyzeErrorRef.current({ message }), []),
+  });
+
+  const inlineComments = useInlineComments(review.session);
+  commentsSyncRef.current = inlineComments.syncForSession;
+
+  const handleBeforeSwitch = useCallback(() => {
+    viewport.setMobileRailOpen(false);
+    setActiveModal(null);
+  }, [viewport.setMobileRailOpen]);
+
+  const hasActiveComments = useCallback(
+    () =>
+      inlineComments.comments.length > 0 ||
+      Boolean(readingScrollRef.current?.querySelector('[data-comment-composer], .comment-composer')),
+    [inlineComments.comments.length],
+  );
+
+  const stream = useAnalyzeStream({
+    session: review.session,
+    settings: env.settings,
+    hasActiveComments,
+    onBeforeSwitch: handleBeforeSwitch,
+    onSessionReady: review.applySession,
+  });
+  setAnalyzeErrorRef.current = stream.setAnalyzeError;
+
+  const isSwitching = stream.analyzingState?.mode === 'switch';
+  const switchingTargetLabel = isSwitching ? (stream.analyzingState?.targetLabel ?? null) : null;
+  const { update: prUpdate, dismiss: dismissPrUpdate } = usePrHeadUpdate(
+    review.session,
+    Boolean(stream.analyzingState),
+  );
+  const prStatusState = usePrStatus(review.session, Boolean(stream.analyzingState));
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -75,314 +92,174 @@ export function App() {
     saveViewMode(viewMode);
   }, [viewMode]);
 
-  const applySession = useCallback((next: ReviewSession) => {
-    setSession(next);
-    const firstId = next.groups[0]?.id ?? '';
-    setActiveGroupId(firstId);
-    setSelectedLayer('all');
-    setTestsOpen(false);
-    setDeltaOnly(false);
-    setReviewedIds(loadReviewedGroups(next.id));
-    setComments(loadComments(next.diffHash || next.id));
-  }, []);
-
   useEffect(() => {
-    let active = true;
-    fetch('/api/session')
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`세션을 불러오지 못했습니다 (${res.status})`);
-        return (await res.json()) as ReviewSession;
-      })
-      .then((data) => {
-        if (active) applySession(data);
-      })
-      .catch((err) => {
-        if (active) {
-          setLoadError(err instanceof Error ? err.message : '로컬 서버 연결에 실패했습니다.');
-        }
+    if (switchingTargetLabel) {
+      document.title = t('{0} 분석 중 · pr-chapter', switchingTargetLabel);
+      return;
+    }
+    if (!review.session) {
+      document.title = 'pr-chapter';
+      return;
+    }
+    const prefix =
+      review.session.meta.kind === 'github-pr' && review.session.meta.prNumber
+        ? `#${review.session.meta.prNumber} `
+        : '';
+    document.title = `${prefix}${review.session.meta.title} · pr-chapter`;
+  }, [review.session, switchingTargetLabel, t]);
+
+  useAppShortcuts({
+    enabled: Boolean(review.session) && !isSwitching && !viewport.mobileRailOpen,
+    modalOpen: activeModal !== null,
+    session: review.session,
+    activeGroup: review.activeGroup,
+    onTogglePalette: () => setActiveModal((m) => (m === 'palette' ? null : 'palette')),
+    onOpenPalette: () => setActiveModal('palette'),
+    onSelectGroup: review.selectGroup,
+    onToggleTests: () => review.setTestsOpen((v) => !v),
+  });
+
+  const handleSaveSettings = async (next: AppSettings, reanalyze: boolean) => {
+    const saved = await env.saveSettings(next);
+    if (reanalyze) {
+      void stream.reanalyze({
+        source: 'current',
+        engine: saved.defaultEngine,
+        model: saved.model,
+        reasoningEffort: saved.reasoningEffort,
+        noCache: !saved.useCache,
       });
-    return () => {
-      active = false;
-    };
-  }, [applySession]);
-
-  const activeGroup = useMemo(() => {
-    if (!session) return null;
-    return session.groups.find((g) => g.id === activeGroupId) ?? session.groups[0] ?? null;
-  }, [session, activeGroupId]);
-
-  const handleSelectGroup = useCallback(
-    (id: string, hunkId?: string) => {
-      setActiveGroupId(id);
-      setSelectedLayer('all');
-
-      if (hunkId && session) {
-        const targetGroup = session.groups.find((g) => g.id === id);
-        if (targetGroup?.testHunkIds.includes(hunkId)) {
-          setTestsOpen(true);
-        } else {
-          setTestsOpen(false);
-        }
-        requestAnimationFrame(() => {
-          document.getElementById(hunkId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-      } else {
-        setTestsOpen(false);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    },
-    [session],
-  );
-
-  const handleToggleReviewed = useCallback(() => {
-    if (!session || !activeGroup || activeGroup.kind !== 'feature') return;
-    setReviewedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(activeGroup.id)) {
-        next.delete(activeGroup.id);
-      } else {
-        next.add(activeGroup.id);
-      }
-      saveReviewedGroups(session.id, next);
-      return next;
-    });
-  }, [session, activeGroup]);
-
-  const persistComments = useCallback(
-    (updater: (prev: InlineCommentDraft[]) => InlineCommentDraft[]) => {
-      if (!session) return;
-      const key = session.diffHash || session.id;
-      setComments((prev) => {
-        const next = updater(prev);
-        saveComments(key, next);
-        return next;
-      });
-    },
-    [session],
-  );
-
-  const handleAddComment = useCallback(
-    (payload: {
-      hunkId: string;
-      filePath: string;
-      side: CommentSide;
-      line: number;
-      startSide?: CommentSide;
-      startLine?: number;
-      body: string;
-    }) => {
-      persistComments((prev) => [
-        ...prev,
-        {
-          id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          hunkId: payload.hunkId,
-          filePath: payload.filePath,
-          side: payload.side,
-          line: payload.line,
-          startSide: payload.startSide,
-          startLine: payload.startLine,
-          body: payload.body,
-          createdAt: new Date().toISOString(),
-        },
-      ]);
-    },
-    [persistComments],
-  );
-
-  const handleUpdateComment = useCallback(
-    (id: string, body: string) => {
-      persistComments((prev) => prev.map((c) => (c.id === id ? { ...c, body } : c)));
-    },
-    [persistComments],
-  );
-
-  const handleDeleteComment = useCallback(
-    (id: string) => {
-      persistComments((prev) => prev.filter((c) => c.id !== id));
-    },
-    [persistComments],
-  );
-
-  const handleExpandContext = useCallback(
-    async (hunkId: string, direction: 'up' | 'down') => {
-      if (!session) return;
-      const hunk = session.hunks[hunkId];
-      if (!hunk || hunk.lines.length === 0) return;
-
-      const step = 20;
-      let start: number;
-      let end: number;
-
-      if (direction === 'up') {
-        const firstLine = hunk.lines[0].newLine ?? hunk.lines[0].oldLine ?? hunk.newStart;
-        if (firstLine <= 1) return;
-        end = firstLine - 1;
-        start = Math.max(1, end - step + 1);
-      } else {
-        const last = hunk.lines[hunk.lines.length - 1];
-        const lastLine = last.newLine ?? last.oldLine ?? hunk.newStart + hunk.newLines;
-        start = lastLine + 1;
-        end = start + step - 1;
-      }
-
-      const qs = new URLSearchParams({
-        path: hunk.filePath,
-        start: String(start),
-        end: String(end),
-      });
-      const res = await fetch(`/api/file-context?${qs.toString()}`);
-      if (!res.ok) return;
-      const data = (await res.json()) as { lines: DiffLine[]; totalLines: number };
-      if (!data.lines || data.lines.length === 0) return;
-
-      setSession((prev) => {
-        if (!prev) return prev;
-        const target = prev.hunks[hunkId];
-        if (!target) return prev;
-        const nextLines =
-          direction === 'up' ? [...data.lines, ...target.lines] : [...target.lines, ...data.lines];
-        return {
-          ...prev,
-          hunks: {
-            ...prev.hunks,
-            [hunkId]: {
-              ...target,
-              lines: nextLines,
-            },
-          },
-        };
-      });
-    },
-    [session],
-  );
-
-  // Global keyboard shortcuts
-  useEffect(() => {
-    if (!session) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPaletteOpen((v) => !v);
-        return;
-      }
-
-      if (sourceDialogOpen || paletteOpen || submitDialogOpen || isInput) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-
-      const idx = session.groups.findIndex((g) => g.id === activeGroup?.id);
-      if (e.key === '/') {
-        e.preventDefault();
-        setPaletteOpen(true);
-      } else if (e.key === 'j' && idx >= 0 && idx < session.groups.length - 1) {
-        e.preventDefault();
-        handleSelectGroup(session.groups[idx + 1].id);
-      } else if (e.key === 'k' && idx > 0) {
-        e.preventDefault();
-        handleSelectGroup(session.groups[idx - 1].id);
-      } else if (e.key === 'r') {
-        e.preventDefault();
-        handleToggleReviewed();
-      } else if (e.key === 't') {
-        e.preventDefault();
-        setTestsOpen((v) => !v);
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    session,
-    activeGroup,
-    sourceDialogOpen,
-    paletteOpen,
-    submitDialogOpen,
-    handleSelectGroup,
-    handleToggleReviewed,
-  ]);
-
-  const handleMarkDeltaSeen = async () => {
-    const res = await fetch('/api/delta/mark-seen', { method: 'POST' });
-    if (!res.ok) return;
-    const next = (await res.json()) as ReviewSession;
-    setSession(next);
-    setDeltaOnly(false);
-  };
-
-  const handleReanalyze = async (payload: {
-    source: 'current' | 'pr' | 'git' | 'demo';
-    prRef?: string;
-    base?: string;
-    engine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
-    noCache: boolean;
-  }) => {
-    lastAnalyzeRef.current = payload;
-    setAnalyzeError(null);
-    const labelMap: Record<string, string> = {
-      auto: 'AI 분석 중',
-      agy: 'Antigravity CLI 분석 중',
-      claude: 'Claude CLI 분석 중',
-      gemini: 'Gemini CLI 분석 중',
-      codex: 'Codex CLI 분석 중',
-      none: '규칙 기반 분류 중',
-    };
-    setAnalyzingEngine(
-      payload.source === 'demo' ? '샘플 PR 불러오는 중' : labelMap[payload.engine] ?? '분석 중',
-    );
-    try {
-      const res = await fetch('/api/reanalyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json()) as ReviewSession & { error?: string };
-      if (!res.ok) {
-        throw new Error(data.error ?? '재분석에 실패했습니다.');
-      }
-      applySession(data);
-    } catch (err) {
-      setAnalyzeError(err instanceof Error ? err.message : '재분석에 실패했습니다.');
-    } finally {
-      setAnalyzingEngine(null);
     }
   };
 
-  const handleRetryAi = () => {
-    const prev = lastAnalyzeRef.current;
-    void handleReanalyze({
-      source: 'current',
-      engine: prev?.engine ?? 'auto',
-      noCache: true,
-    });
-  };
+  const effectiveViewMode: ViewMode = viewport.isMobileViewport ? 'unified' : viewMode;
 
-  const deltaHunkSet = useMemo(
-    () => new Set(session?.delta?.changedHunkIds ?? []),
-    [session],
+  const workspaceValue = useMemo<ReviewWorkspaceContextValue | null>(() => {
+    if (!review.session || !review.activeGroup) return null;
+    return {
+      session: review.session,
+      theme,
+      setTheme,
+      viewMode,
+      effectiveViewMode,
+      setViewMode,
+      activeGroupId: review.isOverviewActive ? OVERVIEW_GROUP_ID : review.activeGroup.id,
+      selectGroup: review.selectGroup,
+      comments: inlineComments.comments,
+      addComment: inlineComments.addComment,
+      updateComment: inlineComments.updateComment,
+      deleteComment: inlineComments.deleteComment,
+      deltaHunkSet: review.deltaHunkSet,
+      deltaOnly: review.deltaOnly,
+      toggleDeltaOnly: review.toggleDeltaOnly,
+      collapsedHunks: review.collapsedHunks,
+      toggleCollapseHunk: review.toggleCollapseHunk,
+      expandContext: review.expandContext,
+      switchingTargetLabel,
+      isMobileViewport: viewport.isMobileViewport,
+      mobileRailOpen: viewport.mobileRailOpen,
+      mobileRailTriggerRef: viewport.mobileRailTriggerRef,
+      toggleMobileRail: viewport.toggleMobileRail,
+      closeMobileRail: viewport.closeMobileRail,
+      openModal: setActiveModal,
+      goHome: review.goHome,
+    };
+  }, [
+    review.session,
+    review.activeGroup,
+    review.isOverviewActive,
+    review.selectGroup,
+    review.deltaHunkSet,
+    review.deltaOnly,
+    review.toggleDeltaOnly,
+    review.collapsedHunks,
+    review.toggleCollapseHunk,
+    review.expandContext,
+    review.goHome,
+    theme,
+    viewMode,
+    effectiveViewMode,
+    inlineComments.comments,
+    inlineComments.addComment,
+    inlineComments.updateComment,
+    inlineComments.deleteComment,
+    switchingTargetLabel,
+    viewport.isMobileViewport,
+    viewport.mobileRailOpen,
+    viewport.mobileRailTriggerRef,
+    viewport.toggleMobileRail,
+    viewport.closeMobileRail,
+  ]);
+
+  if (review.loadError) {
+    return (
+      <main className="mx-auto max-w-reading px-6 py-10">
+        <Callout variant="danger" role="alert">
+          {t(review.loadError.message, review.loadError.status)}
+        </Callout>
+      </main>
+    );
+  }
+
+  if (!review.session) {
+    return <AppBootSkeleton ariaLabel={t('변경 내역을 불러오는 중입니다...')} />;
+  }
+
+  const session = review.session;
+  const settingsDialog = (
+    <SettingsDialog
+      open={activeModal === 'settings'}
+      session={session}
+      settings={env.settings}
+      envInfo={env.envInfo}
+      envLoading={env.envLoading}
+      envError={env.envError}
+      onRefreshEnvironment={env.refreshEnvironment}
+      onClose={() => setActiveModal(null)}
+      onSave={handleSaveSettings}
+    />
   );
 
-  if (loadError) {
+  if (review.showHome || !review.activeGroup || !workspaceValue) {
     return (
-      <div className="reading-scroll">
-        <div className="reading-inner">
-          <div className="error-banner">{loadError}</div>
-        </div>
-      </div>
+      <>
+        <HomeWorkspace
+          envInfo={env.envInfo}
+          onOpenSettings={() => setActiveModal('settings')}
+          onChangeCwd={env.changeCwd}
+          onApply={async (payload) => {
+            if (payload.source === 'pr' && payload.prRef) {
+              const match = payload.prRef.match(/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i);
+              if (match) {
+                const targetRepo = match[1].toLowerCase();
+                try {
+                  const res = await fetch('/api/repos');
+                  if (res.ok) {
+                    const data = (await res.json()) as {
+                      repos?: Array<{ cwd: string; repoFullName?: string }>;
+                    };
+                    const matched = data.repos?.find(
+                      (r) => r.repoFullName?.toLowerCase() === targetRepo,
+                    );
+                    if (matched && matched.cwd !== env.envInfo?.cwd) {
+                      await env.changeCwd(matched.cwd);
+                    }
+                  }
+                } catch {
+                  // proceed opening PR even if repo auto-sync fails
+                }
+              }
+            }
+            review.setShowHome(false);
+            await stream.reanalyze(payload);
+          }}
+        />
+        {settingsDialog}
+      </>
     );
   }
 
-  if (!session || !activeGroup) {
-    return (
-      <div className="reading-scroll">
-        <div className="reading-inner">
-          <div className="empty-state">변경 내역을 불러오는 중입니다...</div>
-        </div>
-      </div>
-    );
-  }
-
+  const activeGroup = review.activeGroup;
   const resolveHunks = (ids: string[]): DiffHunk[] =>
     ids.map((id) => session.hunks[id]).filter((h): h is DiffHunk => Boolean(h));
 
@@ -391,212 +268,192 @@ export function App() {
   const noiseHunks = resolveHunks(activeGroup.noiseHunkIds);
 
   const visibleLogicHunks = logicHunks.filter((h) => {
-    if (selectedLayer !== 'all' && h.layer !== selectedLayer) return false;
-    if (deltaOnly && !deltaHunkSet.has(h.id)) return false;
+    if (review.selectedLayer !== 'all' && h.layer !== review.selectedLayer) return false;
+    if (review.deltaOnly && !review.deltaHunkSet.has(h.id)) return false;
     return true;
   });
-
-  const visibleNoiseHunks = deltaOnly
-    ? noiseHunks.filter((h) => deltaHunkSet.has(h.id))
+  const visibleNoiseHunks = review.deltaOnly
+    ? noiseHunks.filter((h) => review.deltaHunkSet.has(h.id))
     : noiseHunks;
-
-  const visibleTestHunks = deltaOnly
-    ? testHunks.filter((h) => deltaHunkSet.has(h.id))
+  const visibleTestHunks = review.deltaOnly
+    ? testHunks.filter((h) => review.deltaHunkSet.has(h.id))
     : testHunks;
 
-  const handleJumpToTests = () => {
-    setTestsOpen(true);
-    requestAnimationFrame(() => {
-      document.getElementById('tests-drawer')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  };
-
-  const handleJumpToComment = (comment: InlineCommentDraft) => {
-    const ownerGroup = session.groups.find(
-      (g) =>
-        g.logicHunkIds.includes(comment.hunkId) ||
-        g.testHunkIds.includes(comment.hunkId) ||
-        g.noiseHunkIds.includes(comment.hunkId),
-    );
-    if (ownerGroup) {
-      handleSelectGroup(ownerGroup.id, comment.hunkId);
-    }
-  };
+  const primaryHunks = activeGroup.kind === 'noise' ? visibleNoiseHunks : visibleLogicHunks;
+  const isReanalyzing = stream.analyzingState?.mode === 'reanalyze';
 
   return (
-    <div className="workbench">
-      <SidebarRail
-        session={session}
-        activeGroupId={activeGroup.id}
-        reviewedIds={reviewedIds}
-        mobileOpen={mobileRailOpen}
-        onSelectGroup={handleSelectGroup}
-        onCloseMobile={() => setMobileRailOpen(false)}
-        onRetryAi={handleRetryAi}
-        onOpenSourceDialog={() => setSourceDialogOpen(true)}
-      />
+    <ReviewWorkspaceProvider value={workspaceValue}>
+      <div className="grid min-h-screen grid-cols-[var(--rail-width)_minmax(0,1fr)] bg-canvas max-[960px]:grid-cols-1">
+        <SidebarRail />
 
-      <div className="main-pane">
-        <TopBar
-          session={session}
-          theme={theme}
-          viewMode={viewMode}
-          commentCount={comments.length}
-          deltaCount={deltaHunkSet.size}
-          deltaOnly={deltaOnly}
-          activeGroupReviewed={reviewedIds.has(activeGroup.id)}
-          isFeatureGroup={activeGroup.kind === 'feature'}
-          analyzingLabel={analyzingEngine ? `${analyzingEngine} · ${analyzingSec}s` : null}
-          onChangeTheme={setTheme}
-          onChangeViewMode={setViewMode}
-          onToggleDeltaOnly={() => setDeltaOnly((v) => !v)}
-          onMarkDeltaSeen={handleMarkDeltaSeen}
-          onToggleReviewed={handleToggleReviewed}
-          onOpenSourceDialog={() => setSourceDialogOpen(true)}
-          onOpenPalette={() => setPaletteOpen(true)}
-          onOpenSubmitDialog={() => setSubmitDialogOpen(true)}
-          onOpenPrStatusDialog={() => setPrStatusOpen(true)}
-          onToggleMobileRail={() => setMobileRailOpen((v) => !v)}
-        />
+        <div
+          className="flex min-h-screen min-w-0 flex-col bg-canvas"
+          inert={viewport.isMobileViewport && viewport.mobileRailOpen}
+        >
+          <TopBar />
 
-        <main className="reading-scroll" ref={readingScrollRef}>
-          <div className="reading-inner">
-            {analyzeError && (
-              <div className="error-banner inline-error-bar" role="alert">
-                <span>{analyzeError}</span>
-                <div className="inline-error-actions">
-                  <button type="button" className="rail-inline-btn" onClick={handleRetryAi}>
-                    재시도
-                  </button>
-                  <button
-                    type="button"
-                    className="rail-inline-btn muted"
-                    onClick={() => setAnalyzeError(null)}
-                  >
-                    닫기
-                  </button>
-                </div>
+          {!stream.analyzingState && session.aiFallbackReason && (
+            <AiFallbackBanner
+              key={session.id}
+              reason={session.aiFallbackReason}
+              onRetry={stream.retryAi}
+              onChangeEngine={() => setActiveModal('settings')}
+            />
+          )}
+
+          <main
+            className="flex-1 px-8 pt-6 pb-[72px] max-[960px]:px-3 max-[960px]:pt-4 max-[960px]:pb-12"
+            ref={readingScrollRef}
+          >
+            {stream.analyzingState && (
+              <AnalyzeProgress progress={stream.analyzingState} onCancel={stream.cancelAnalysis} />
+            )}
+
+            {isSwitching ? (
+              <ReviewPageSkeleton />
+            ) : (
+              <div
+                className={`mx-auto flex max-w-reading flex-col gap-4 transition-opacity duration-150 motion-reduce:duration-[1ms]${
+                  isReanalyzing ? ' pointer-events-none opacity-50' : ''
+                }`}
+              >
+                <WorkspaceBanners
+                  session={session}
+                  prUpdate={prUpdate}
+                  refreshBlocked={stream.refreshBlocked}
+                  deltaOnly={review.deltaOnly}
+                  deltaCount={review.deltaHunkSet.size}
+                  cancelledTarget={stream.cancelledTarget}
+                  analyzeError={stream.analyzeError}
+                  onRefreshLatest={() =>
+                    void stream.reanalyze({
+                      source: 'pr',
+                      prRef: session.meta.prUrl,
+                      refreshLatest: true,
+                    })
+                  }
+                  onDismissUpdate={() => {
+                    stream.setRefreshBlocked(false);
+                    dismissPrUpdate();
+                  }}
+                  onShowAllDelta={() => review.setDeltaOnly(false)}
+                  onMarkDeltaSeen={review.markDeltaSeen}
+                  onDismissCancelled={() => stream.setCancelledTarget(null)}
+                  onRetryAnalysis={stream.retryAnalysis}
+                  onDismissError={() => stream.setAnalyzeError(null)}
+                />
+
+                {review.isOverviewActive ? (
+                  <PrOverview
+                    session={session}
+                    prStatus={prStatusState.status}
+                    statusLoading={prStatusState.loading}
+                    onRefreshStatus={() => void prStatusState.refresh()}
+                    onStatusChange={prStatusState.setStatus}
+                    onStartReview={() => {
+                      const first = session.groups[0];
+                      if (first) review.selectGroup(first.id);
+                    }}
+                    onOpenPrStatusDialog={() => setActiveModal('prStatus')}
+                  />
+                ) : (
+                  <>
+                    <FeatureBrief
+                      group={activeGroup}
+                      logicHunks={logicHunks}
+                      testCount={testHunks.length}
+                      selectedLayer={review.selectedLayer}
+                      onSelectLayer={review.setSelectedLayer}
+                      onJumpToTests={() => {
+                        review.setTestsOpen(true);
+                        requestAnimationFrame(() => {
+                          document
+                            .getElementById('tests-drawer')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        });
+                      }}
+                      allCollapsed={
+                        primaryHunks.length > 0 &&
+                        primaryHunks.every((h) => review.collapsedHunks.has(h.id))
+                      }
+                      onToggleCollapseAll={() =>
+                        review.toggleCollapseHunks(primaryHunks.map((h) => h.id))
+                      }
+                    />
+
+                    {primaryHunks.length > 0 ? (
+                      primaryHunks.map((h) => <HunkCard key={h.id} hunk={h} />)
+                    ) : (
+                      <EmptyState>
+                        {activeGroup.kind === 'noise'
+                          ? review.deltaOnly
+                            ? t('이전 리뷰 이후 새로 바뀐 노이즈 블록이 없어요.')
+                            : t('분리된 노이즈 변경이 없어요.')
+                          : review.deltaOnly
+                            ? t('이전 리뷰 이후 이 기능에서 새로 바뀐 블록이 없어요.')
+                            : t('이 계층에는 변경 블록이 없어요. 상단에서 전체를 선택해 확인해 주세요.')}
+                      </EmptyState>
+                    )}
+
+                    {activeGroup.kind !== 'noise' && (
+                      <CollapsibleDrawer
+                        id="tests-drawer"
+                        title={t('관련 테스트 {0}개 블록', visibleTestHunks.length)}
+                        hunks={visibleTestHunks}
+                        open={review.testsOpen}
+                        onToggle={() => review.setTestsOpen((v) => !v)}
+                      />
+                    )}
+                  </>
+                )}
               </div>
             )}
-            <FeatureBrief
-              group={activeGroup}
-              logicHunks={logicHunks}
-              testCount={testHunks.length}
-              selectedLayer={selectedLayer}
-              onSelectLayer={setSelectedLayer}
-              onJumpToTests={handleJumpToTests}
-            />
+          </main>
+        </div>
 
-            {activeGroup.kind === 'noise' ? (
-              visibleNoiseHunks.length > 0 ? (
-                visibleNoiseHunks.map((h) => (
-                  <HunkCard
-                    key={h.id}
-                    hunk={h}
-                    viewMode={viewMode}
-                    comments={comments.filter((c) => c.hunkId === h.id)}
-                    existingComments={(session.existingComments ?? []).filter(
-                      (c) => c.filePath === h.filePath,
-                    )}
-                    symbolNotes={session.symbolNotes}
-                    repoRoot={session.repoRoot}
-                    isDeltaChanged={deltaHunkSet.has(h.id)}
-                    onAddComment={handleAddComment}
-                    onUpdateComment={handleUpdateComment}
-                    onDeleteComment={handleDeleteComment}
-                    onExpandContext={handleExpandContext}
-                  />
-                ))
-              ) : (
-                <div className="empty-state">
-                  {deltaOnly
-                    ? '이전 리뷰 이후 새로 변경된 노이즈 블록이 없습니다.'
-                    : '분리된 노이즈 변경이 없습니다.'}
-                </div>
-              )
-            ) : (
-              <>
-                {visibleLogicHunks.length > 0 ? (
-                  visibleLogicHunks.map((h) => (
-                    <HunkCard
-                      key={h.id}
-                      hunk={h}
-                      viewMode={viewMode}
-                      comments={comments.filter((c) => c.hunkId === h.id)}
-                      existingComments={(session.existingComments ?? []).filter(
-                        (c) => c.filePath === h.filePath,
-                      )}
-                      symbolNotes={session.symbolNotes}
-                      repoRoot={session.repoRoot}
-                      isDeltaChanged={deltaHunkSet.has(h.id)}
-                      onAddComment={handleAddComment}
-                      onUpdateComment={handleUpdateComment}
-                      onDeleteComment={handleDeleteComment}
-                      onExpandContext={handleExpandContext}
-                    />
-                  ))
-                ) : (
-                  <div className="empty-state">
-                    {deltaOnly
-                      ? '이전 리뷰 이후 이 기능에서 새로 변경된 블록이 없습니다.'
-                      : '이 계층에는 변경 블록이 없습니다. 상단에서 전체를 선택해 확인하세요.'}
-                  </div>
-                )}
+        <SourceDialog
+          open={activeModal === 'source'}
+          session={session}
+          envInfo={env.envInfo}
+          onClose={() => setActiveModal(null)}
+          onOpenSettings={() => setActiveModal('settings')}
+          onApply={stream.reanalyze}
+        />
 
-                <CollapsibleDrawer
-                  id="tests-drawer"
-                  title={`관련 테스트 ${visibleTestHunks.length}개 블록`}
-                  hunks={visibleTestHunks}
-                  open={testsOpen}
-                  viewMode={viewMode}
-                  comments={comments}
-                  existingComments={session.existingComments}
-                  symbolNotes={session.symbolNotes}
-                  repoRoot={session.repoRoot}
-                  deltaHunkSet={deltaHunkSet}
-                  onToggle={() => setTestsOpen((v) => !v)}
-                  onAddComment={handleAddComment}
-                  onUpdateComment={handleUpdateComment}
-                  onDeleteComment={handleDeleteComment}
-                  onExpandContext={handleExpandContext}
-                />
-              </>
-            )}
-          </div>
-        </main>
+        {settingsDialog}
+
+        <CommandPalette
+          open={activeModal === 'palette'}
+          session={session}
+          onClose={() => setActiveModal(null)}
+          onSelect={review.selectGroup}
+        />
+
+        <ReviewSubmitDialog
+          open={activeModal === 'submit'}
+          session={session}
+          comments={inlineComments.comments}
+          onClose={() => setActiveModal(null)}
+          onDeleteComment={inlineComments.deleteComment}
+          onJumpToComment={review.jumpToComment}
+          onSubmitted={() => {
+            inlineComments.clearComments();
+            void prStatusState.refresh();
+          }}
+        />
+
+        <PrStatusDialog
+          open={activeModal === 'prStatus'}
+          session={session}
+          status={prStatusState.status}
+          loading={prStatusState.loading}
+          statusError={prStatusState.error}
+          onRefresh={prStatusState.refresh}
+          onStatusChange={prStatusState.setStatus}
+          onClose={() => setActiveModal(null)}
+        />
       </div>
-
-      <SourceDialog
-        open={sourceDialogOpen}
-        session={session}
-        onClose={() => setSourceDialogOpen(false)}
-        onApply={handleReanalyze}
-      />
-
-      <CommandPalette
-        open={paletteOpen}
-        session={session}
-        onClose={() => setPaletteOpen(false)}
-        onSelect={handleSelectGroup}
-      />
-
-      <ReviewSubmitDialog
-        open={submitDialogOpen}
-        session={session}
-        comments={comments}
-        onClose={() => setSubmitDialogOpen(false)}
-        onDeleteComment={handleDeleteComment}
-        onJumpToComment={handleJumpToComment}
-        onSubmitted={() => {
-          persistComments(() => []);
-        }}
-      />
-
-      <PrStatusDialog
-        open={prStatusOpen}
-        session={session}
-        onClose={() => setPrStatusOpen(false)}
-      />
-    </div>
+    </ReviewWorkspaceProvider>
   );
 }

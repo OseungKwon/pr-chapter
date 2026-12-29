@@ -1,12 +1,10 @@
-import { execFile, spawn } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
+import { execGh, githubCliEnvironment } from './githubCli.js';
 import type {
   ReviewSession,
   SubmitReviewRequest,
   SubmitReviewResponse,
 } from '../shared/types.js';
-
-const execFileAsync = promisify(execFile);
 
 export function formatReviewAsMarkdown(
   session: ReviewSession,
@@ -52,8 +50,7 @@ async function resolveOwnerRepo(
   }
 
   try {
-    const { stdout } = await execFileAsync(
-      'gh',
+    const { stdout } = await execGh(
       ['repo', 'view', '--json', 'nameWithOwner'],
       { cwd },
     );
@@ -70,6 +67,7 @@ function callGhApiPost(endpoint: string, payload: unknown, cwd: string): Promise
   return new Promise((resolve, reject) => {
     const child = spawn('gh', ['api', endpoint, '--method', 'POST', '--input', '-'], {
       cwd,
+      env: githubCliEnvironment(),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
@@ -107,7 +105,7 @@ export async function submitPrReview(
 
   const repoInfo = await resolveOwnerRepo(cwd, session.meta.prUrl);
   if (!repoInfo) {
-    throw new Error('GitHub 저장소 정보(owner/repo)를 확인할 수 없습니다.');
+    throw new Error('GitHub 저장소 정보(owner/repo)를 확인할 수 없어요.');
   }
 
   const payload: Record<string, unknown> = {

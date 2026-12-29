@@ -14,21 +14,26 @@
     "build": "npm run build:web && npm run build:cli",
     "start": "node dist/cli/index.js",
     "start:demo": "node dist/cli/index.js --demo",
+    "test": "node --import tsx --test test/githubCli.test.ts test/i18n.test.ts test/aiBlockProgress.test.ts test/cacheStore.test.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.cli.json --noEmit"
   },
   "dependencies": {
+    "@primer/octicons-react": "^19.44.0",
+    "clsx": "^2.1.1",
     "highlight.js": "^11.11.1",
-    "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "vite": "^6.1.0"

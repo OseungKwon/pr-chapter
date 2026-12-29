@@ -1,6 +1,13 @@
+import { useLanguage } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileCode2, Layers, Search, X } from 'lucide-react';
+import {
+  FileCodeIcon,
+  SearchIcon,
+  StackIcon,
+  XIcon,
+} from '@primer/octicons-react';
 import type { ReviewSession } from '../../shared/types';
+import { Button, cn, DialogShell, ICON_SIZE, Kbd } from './ui';
 
 interface PaletteItem {
   id: string;
@@ -19,6 +26,7 @@ interface CommandPaletteProps {
 }
 
 export function CommandPalette({ open, session, onClose, onSelect }: CommandPaletteProps) {
+  const { t } = useLanguage();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
@@ -93,9 +101,10 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
   };
 
   return (
-    <dialog
+    <DialogShell
       ref={dialogRef}
-      className="source-dialog palette-dialog"
+      size="lg"
+      className="mx-auto mt-[min(14vh,120px)] mb-auto"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -104,14 +113,15 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
         if (e.target === dialogRef.current) onClose();
       }}
     >
-      <div className="palette-inner">
-        <div className="palette-search-row">
-          <Search size={15} strokeWidth={1.75} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+      <div className="flex flex-col">
+        <div className="flex items-center gap-2.5 border-b border-border-subtle px-4 py-[13px] text-ink-muted">
+          <SearchIcon size={15} className="shrink-0" />
           <input
             ref={inputRef}
             type="text"
-            className="palette-input"
-            placeholder="기능 그룹, 파일 경로, 코드 심볼 검색..."
+            className="flex-1 border-0 bg-transparent text-base text-ink-primary outline-none placeholder:text-ink-muted"
+            aria-label={t('기능 그룹, 파일 경로, 코드 심볼 검색')}
+            placeholder={t('기능 그룹, 파일 경로, 코드 심볼 검색...')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -127,14 +137,16 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
               }
             }}
           />
-          <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
-            <X size={15} strokeWidth={1.75} />
-          </button>
+          <Button variant="ghost" size="sm" iconOnly aria-label={t('닫기')} onClick={onClose}>
+            <XIcon size={ICON_SIZE.md} />
+          </Button>
         </div>
 
-        <div className="palette-results" role="listbox" aria-label="검색 결과">
+        <div className="flex max-h-[360px] flex-col gap-0.5 overflow-y-auto p-1.5" role="listbox" aria-label={t('검색 결과')}>
           {filtered.length === 0 ? (
-            <div className="palette-empty">일치하는 기능이나 파일이 없습니다.</div>
+            <div className="px-3 py-8 text-center text-md text-ink-muted">
+              {t('일치하는 기능이나 파일이 없어요.')}
+            </div>
           ) : (
             filtered.map((item, idx) => (
               <button
@@ -142,24 +154,46 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
                 type="button"
                 role="option"
                 aria-selected={idx === selectedIndex}
-                className={`palette-item${idx === selectedIndex ? ' active' : ''}`}
+                className={cn(
+                  'flex w-full cursor-pointer items-start gap-2.5 rounded-md border-0 bg-transparent px-[11px] py-[9px] text-left text-inherit transition-colors duration-120 hover:bg-hover',
+                  idx === selectedIndex && 'bg-hover',
+                )}
                 onMouseEnter={() => setSelectedIndex(idx)}
                 onClick={() => choose(item)}
               >
                 {item.kind === 'group' ? (
-                  <Layers size={14} strokeWidth={1.75} className="palette-icon-group" />
+                  <StackIcon size={14} className="mt-0.5 shrink-0 text-accent" />
                 ) : (
-                  <FileCode2 size={14} strokeWidth={1.75} className="palette-icon-file" />
+                  <FileCodeIcon size={14} className="mt-0.5 shrink-0 text-ink-muted" />
                 )}
-                <div className="palette-item-text">
-                  <span className="palette-item-title">{item.title}</span>
-                  <span className="palette-item-sub">{item.subtitle}</span>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="overflow-hidden text-ellipsis whitespace-nowrap text-md font-semibold text-ink-primary">
+                    {item.title}
+                  </span>
+                  <span className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-muted">
+                    {item.subtitle}
+                  </span>
                 </div>
               </button>
             ))
           )}
         </div>
+        <div
+          className="flex items-center justify-end gap-3 rounded-b-[11px] border-t border-border-subtle bg-rail px-3.5 py-[9px] text-xs text-ink-muted"
+          aria-hidden="true"
+        >
+          <span className="inline-flex items-center gap-1">
+            <Kbd size="sm">↑</Kbd>
+            <Kbd size="sm">↓</Kbd>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Kbd size="sm">↵</Kbd>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Kbd size="sm">esc</Kbd>
+          </span>
+        </div>
       </div>
-    </dialog>
+    </DialogShell>
   );
 }

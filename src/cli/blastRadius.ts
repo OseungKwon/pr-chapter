@@ -32,6 +32,7 @@ function extractExportedSymbols(hunk: DiffHunk): string[] {
 export async function attachExternalCallers(
   hunks: DiffHunk[],
   cwd: string,
+  signal?: AbortSignal,
 ): Promise<DiffHunk[]> {
   const prFiles = new Set(hunks.map((h) => h.filePath));
   const hunkExports = new Map<string, string[]>();
@@ -59,7 +60,7 @@ export async function attachExternalCallers(
         const { stdout } = await execFileAsync(
           'git',
           ['grep', '-n', '-I', '-w', '--max-count=15', symbol],
-          { cwd, maxBuffer: 4 * 1024 * 1024 },
+          { cwd, maxBuffer: 4 * 1024 * 1024, signal },
         );
         const matches: ExternalCallerRef[] = [];
         for (const rawLine of stdout.split('\n')) {

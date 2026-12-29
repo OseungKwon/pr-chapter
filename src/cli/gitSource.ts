@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
+import { execGh } from './githubCli.js';
 import type { PrSourceMeta } from '../shared/types.js';
+import { clearMergedPrCache } from './cacheStore.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -15,36 +17,37 @@ async function runCmd(
   bin: string,
   args: string[],
   cwd: string,
+  signal?: AbortSignal,
 ): Promise<{ stdout: string; stderr: string }> {
   return execFileAsync(bin, args, {
     cwd,
     maxBuffer: 25 * 1024 * 1024,
+    signal,
   });
 }
 
-async function detectRepoName(cwd: string): Promise<string> {
+async function detectRepoName(cwd: string, signal?: AbortSignal): Promise<string> {
   try {
-    const { stdout } = await runCmd('git', ['rev-parse', '--show-toplevel'], cwd);
+    const { stdout } = await runCmd('git', ['rev-parse', '--show-toplevel'], cwd, signal);
     return path.basename(stdout.trim());
   } catch {
     return path.basename(cwd);
   }
 }
 
-export async function loadGithubPrDiff(prRef: string, cwd: string): Promise<LoadedDiffSource> {
-  const repoName = await detectRepoName(cwd);
+export async function loadGithubPrDiff(prRef: string, cwd: string, signal?: AbortSignal): Promise<LoadedDiffSource> {
+  const repoName = await detectRepoName(cwd, signal);
   const [{ stdout: rawDiff }, { stdout: metaJson }] = await Promise.all([
-    runCmd('gh', ['pr', 'diff', prRef], cwd),
-    runCmd(
-      'gh',
+    execGh(['pr', 'diff', prRef], { cwd, maxBuffer: 25 * 1024 * 1024, signal }),
+    execGh(
       [
         'pr',
         'view',
         prRef,
         '--json',
-        'number,title,body,commits,url,baseRefName,headRefName,headRefOid,author',
+        'number,title,body,commits,url,baseRefName,headRefName,headRefOid,author,state',
       ],
-      cwd,
+      { cwd, maxBuffer: 25 * 1024 * 1024, signal },
     ),
   ]);
 
@@ -58,42 +61,42 @@ export async function loadGithubPrDiff(prRef: string, cwd: string): Promise<Load
     headRefName?: string;
     headRefOid?: string;
     author?: { login?: string };
+    state?: string;
   };
 
-  const trimmedBody = parsed.body?.trim().slice(0, 1200) || undefined;
+  const trimmedBody = parsed.body?.trim() || undefined;
   const commitMessages = parsed.commits
     ?.map((c) => c.messageHeadline?.trim())
     .filter((m): m is string => Boolean(m))
     .slice(0, 15);
 
-  return {
-    rawDiff,
-    headSha: parsed.headRefOid,
-    meta: {
-      kind: 'github-pr',
-      title: parsed.title ?? `PR #${prRef}`,
-      subtitle: `${parsed.baseRefName ?? 'main'} ← ${parsed.headRefName ?? 'HEAD'}`,
-      body: trimmedBody,
-      commitMessages,
-      prNumber: parsed.number,
-      prUrl: parsed.url,
-      baseRef: parsed.baseRefName,
-      headRef: parsed.headRefName,
-      author: parsed.author?.login,
-      repoName,
-    },
+  const meta: PrSourceMeta = {
+    kind: 'github-pr',
+    title: parsed.title ?? `PR #${prRef}`,
+    subtitle: `${parsed.baseRefName ?? 'main'} ← ${parsed.headRefName ?? 'HEAD'}`,
+    body: trimmedBody,
+    commitMessages,
+    prNumber: parsed.number,
+    prUrl: parsed.url,
+    baseRef: parsed.baseRefName,
+    headRef: parsed.headRefName,
+    author: parsed.author?.login,
+    repoName,
   };
+  if (parsed.state === 'MERGED') await clearMergedPrCache(cwd, meta);
+  return { rawDiff, headSha: parsed.headRefOid, meta };
 }
 
 export async function loadLocalGitDiff(
   cwd: string,
-  options: { base?: string; head?: string; staged?: boolean } = {},
+  options: { base?: string; head?: string; staged?: boolean; signal?: AbortSignal } = {},
 ): Promise<LoadedDiffSource> {
-  const repoName = await detectRepoName(cwd);
+  const { signal } = options;
+  const repoName = await detectRepoName(cwd, signal);
 
   let currentBranch = 'HEAD';
   try {
-    const { stdout } = await runCmd('git', ['rev-parse', '--abbrev-ref', 'HEAD'], cwd);
+    const { stdout } = await runCmd('git', ['rev-parse', '--abbrev-ref', 'HEAD'], cwd, signal);
     currentBranch = stdout.trim() || 'HEAD';
   } catch {
     // ignore
@@ -115,7 +118,7 @@ export async function loadLocalGitDiff(
     subtitle = `${options.base} ← ${headRef}`;
   } else {
     // Auto-detect: prefer uncommitted changes if present, else compare against main/master
-    const { stdout: workingDiff } = await runCmd('git', ['diff', '--unified=3', 'HEAD'], cwd);
+    const { stdout: workingDiff } = await runCmd('git', ['diff', '--unified=3', 'HEAD'], cwd, signal);
     if (workingDiff.trim().length > 0) {
       return {
         rawDiff: workingDiff,
@@ -134,7 +137,7 @@ export async function loadLocalGitDiff(
     // Fallback to main/master merge-base diff
     for (const candidate of ['main', 'master']) {
       try {
-        await runCmd('git', ['rev-parse', '--verify', candidate], cwd);
+        await runCmd('git', ['rev-parse', '--verify', candidate], cwd, signal);
         baseRef = candidate;
         break;
       } catch {
@@ -154,11 +157,11 @@ export async function loadLocalGitDiff(
     }
   }
 
-  const { stdout: rawDiff } = await runCmd('git', args, cwd);
+  const { stdout: rawDiff } = await runCmd('git', args, cwd, signal);
   let headSha: string | undefined;
   let commitMessages: string[] | undefined;
   try {
-    const { stdout: sha } = await runCmd('git', ['rev-parse', options.head ?? 'HEAD'], cwd);
+    const { stdout: sha } = await runCmd('git', ['rev-parse', options.head ?? 'HEAD'], cwd, signal);
     headSha = sha.trim() || undefined;
   } catch {
     // ignore
@@ -168,7 +171,7 @@ export async function loadLocalGitDiff(
     const logArgs = options.base
       ? ['log', '--oneline', '-n', '15', logRange]
       : ['log', '--oneline', '-n', '10'];
-    const { stdout: logOut } = await runCmd('git', logArgs, cwd);
+    const { stdout: logOut } = await runCmd('git', logArgs, cwd, signal);
     commitMessages = logOut
       .split('\n')
       .map((l) => l.trim())

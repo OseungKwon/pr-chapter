@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-29T13:26:00.000Z",
+  "generatedAt": "2026-12-29T15:26:18.196365+00:00",
   "title": "Design System: pr-chapter",
   "extensions": {
     "colorMeta": {
@@ -67,7 +67,7 @@
       "diff-del": {
         "role": "semantic",
         "displayName": "Diff Deletion Coral",
-        "canonical": "#e06c75",
+        "canonical": "#f28b96",
         "tonalRamp": [
           "#321417",
           "#501e23",
@@ -100,15 +100,15 @@
     },
     "shadows": [
       {
-        "name": "dialog-overlay",
-        "value": "0 20px 50px rgba(0, 0, 0, 0.45)",
-        "purpose": "Used exclusively on the native Source/AI configuration dialog."
+        "name": "settings-popover",
+        "value": "0 10px 24px rgba(0, 0, 0, 0.5)",
+        "purpose": "Separates toolbar settings from overlapping review content."
       }
     ],
     "motion": [
       {
         "name": "state-transition",
-        "value": "150ms ease",
+        "value": "120ms ease",
         "purpose": "Hover, active, and filter state transitions."
       },
       {
@@ -121,6 +121,10 @@
       {
         "name": "mobile",
         "value": "960px"
+      },
+      {
+        "name": "compact-progress",
+        "value": "480px"
       }
     ]
   },
@@ -128,70 +132,65 @@
     {
       "name": "Primary Review Button",
       "kind": "button",
-      "refersTo": "button-primary",
-      "description": "Marks the active semantic feature group as reviewed.",
-      "html": "<button class=\"ds-btn-primary\">이 기능 리뷰 완료</button>",
-      "css": ".ds-btn-primary { background: #61afef; color: #12161c; border: 1px solid #61afef; border-radius: 6px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background: #7cc0f7; }"
+      "description": "Opens the review submission dialog.",
+      "html": "<button class=\"ds-control\">리뷰 제출</button>",
+      "css": ".ds-control { height:30px; padding:0 12px; border:1px solid var(--accent); border-radius:5px; background:var(--accent); color:var(--accent-ink); font:600 12px var(--font-sans); } .ds-control:hover { filter:brightness(1.12); } .ds-control:focus-visible { outline:2px solid var(--accent); outline-offset:2px; } .ds-control:active { opacity:.85; }"
     },
     {
-      "name": "Theme Switcher",
-      "kind": "custom",
-      "description": "Three-way dark theme toggle switching chrome and syntax highlighting together.",
-      "html": "<div class=\"ds-switcher\"><button class=\"ds-th ds-on\">One Dark</button><button class=\"ds-th\">GitHub Dimmed</button><button class=\"ds-th\">GitHub Dark</button></div>",
-      "css": ".ds-switcher { display: inline-flex; padding: 2px; border-radius: 7px; background: #1d2026; border: 1px solid #353b45; gap: 2px; } .ds-th { border: none; background: transparent; color: #8b93a2; font-size: 12px; padding: 5px 10px; border-radius: 5px; cursor: pointer; } .ds-th.ds-on { background: #2c313c; color: #e5e9f0; font-weight: 600; }"
+      "name": "PR Overview",
+      "kind": "nav",
+      "description": "Opens the PR overview and shows mapping and line totals.",
+      "html": "<button class=\"ds-control\"><b>PR 개요</b><span>13/13 hunks · 100% &nbsp; +112 −17</span></button>",
+      "css": ".ds-control { display:grid; gap:4px; width:100%; text-align:left; padding:8px 10px; border:1px solid var(--border-subtle); border-radius:7px; background:var(--bg-rail); color:var(--text-body); } .ds-control span { font:11px var(--font-mono); } .ds-control:hover { filter:brightness(1.12); } .ds-control:focus-visible { outline:2px solid var(--accent); outline-offset:2px; } .ds-control:active { opacity:.85; }"
     },
     {
-      "name": "Layer Flow Chip",
+      "name": "Layer Filter",
       "kind": "chip",
-      "description": "Interactive architectural layer filter inside a feature brief.",
-      "html": "<button class=\"ds-chip ds-chip-on\">핵심 로직 (1)</button>",
-      "css": ".ds-chip { padding: 4px 10px; border-radius: 6px; border: 1px solid #353b45; background: #282c34; color: #b8c0ce; font-family: monospace; font-size: 11.5px; cursor: pointer; } .ds-chip-on { background: rgba(97,175,239,0.14); border-color: rgba(97,175,239,0.48); color: #61afef; font-weight: 600; }"
+      "description": "Filters the active feature by change layer.",
+      "html": "<button class=\"ds-control\" aria-pressed=\"true\">핵심 로직 1</button>",
+      "css": ".ds-control { border:0; border-bottom:2px solid var(--accent); padding:6px; background:transparent; color:var(--text-primary); font:600 12px var(--font-sans); } .ds-control:hover { filter:brightness(1.12); } .ds-control:focus-visible { outline:2px solid var(--accent); outline-offset:2px; } .ds-control:active { opacity:.85; }"
     },
     {
       "name": "Feature Rail Item",
       "kind": "nav",
-      "description": "Semantic feature index item with proportional logic/test/noise weight bar.",
-      "html": "<button class=\"ds-rail-item\"><div class=\"ds-rail-row\"><span>웹훅 멱등성 키 검증</span><span>4</span></div><div class=\"ds-bar\"><span style=\"width:75%;background:#61afef\"></span><span style=\"width:25%;background:#98c379\"></span></div></button>",
-      "css": ".ds-rail-item { width: 260px; text-align: left; background: #2c313c; border: 1px solid rgba(97,175,239,0.48); border-radius: 8px; padding: 10px 11px; color: #e5e9f0; display: flex; flex-direction: column; gap: 7px; } .ds-rail-row { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; } .ds-bar { height: 4px; border-radius: 999px; background: #1d2026; display: flex; overflow: hidden; }"
+      "description": "Selects a feature chapter.",
+      "html": "<button class=\"ds-control\" aria-current=\"page\"><b>웹훅 멱등성 키 검증</b><span>로직 3 · 테스트 1</span></button>",
+      "css": ".ds-control { width:100%; display:grid; text-align:left; gap:3px; padding:9px 12px; border:0; border-radius:7px; background:var(--bg-surface); color:var(--text-primary); } .ds-control span { color:var(--text-muted); font-size:11px; } .ds-control:hover { filter:brightness(1.12); } .ds-control:focus-visible { outline:2px solid var(--accent); outline-offset:2px; } .ds-control:active { opacity:.85; }"
     },
     {
       "name": "Collapsible Test Drawer",
       "kind": "card",
-      "description": "Collapsed test disclosure bar beneath logic hunks.",
-      "html": "<div class=\"ds-drawer\"><span>▸ 관련 테스트 1개 블록</span><span class=\"ds-meta\">+20 -0 · 펼치기 (t)</span></div>",
-      "css": ".ds-drawer { border: 1px solid #353b45; border-radius: 10px; background: #21252b; padding: 12px 16px; color: #b8c0ce; font-size: 13px; display: flex; justify-content: space-between; } .ds-meta { font-family: monospace; font-size: 11.5px; color: #8b93a2; }"
+      "description": "Discloses test hunks on demand.",
+      "html": "<button class=\"ds-control\" aria-expanded=\"false\">관련 테스트 1개 블록</button>",
+      "css": ".ds-control { width:100%; text-align:left; padding:8px 12px; border:1px solid var(--border-subtle); border-radius:8px; color:var(--text-body); background:var(--bg-surface); } .ds-control:hover { filter:brightness(1.12); } .ds-control:focus-visible { outline:2px solid var(--accent); outline-offset:2px; } .ds-control:active { opacity:.85; }"
     }
   ],
   "narrative": {
     "northStar": "The Semantic Workbench",
-    "overview": "pr-chapter is built for focused, sustained code reading rather than decorative AI commentary. The interface uses a calm dark reading canvas, a committed left index rail for semantic feature navigation, and synchronized syntax-highlighting tokens across three user-selectable dark themes (One Dark default, GitHub Dark Dimmed, and GitHub Dark).",
+    "overview": "`pr-chapter` is built for focused, sustained code reading rather than decorative AI commentary. The interface uses a calm reading canvas, a committed 280px left navigation rail for PR-level overview and semantic feature navigation, and synchronized syntax-highlighting tokens across 5 user-selectable themes (`One Dark` default, `GitHub Dimmed`, `GitHub Dark`, `GitHub Light`, `One Light`).\n\nAI stays quiet and bounded to a one-to-two-line functional brief at the top of each feature group. Mechanical noise and test files remain intact for trust, yet stay folded out of the primary reading path until explicitly opened.",
     "keyCharacteristics": [
-      "Instant 3-theme switching (data-theme attribute) covering both chrome surfaces and syntax tokens.",
-      "100% hunk coverage ledger in the left rail so reviewers never doubt whether changes were omitted.",
-      "Interactive architectural layer flow strip (config → types → logic → caller → collapsed tests) inside every feature brief.",
-      "Flat, hairline-bordered elevation with zero decorative drop shadows on code cards."
+      "Five themes synchronize interface and syntax.",
+      "The PR overview entry shows mapping coverage and line totals.",
+      "Feature-led reading keeps tests and noise available through disclosure."
     ],
-    "rules": [
-      {
-        "name": "The Synchronized Syntax Rule",
-        "body": "Switching themes updates both UI surfaces and code syntax tokens atomically through CSS variables, with zero layout reflow or re-highlighting lag.",
-        "section": "colors"
-      }
-    ],
+    "rules": [],
     "dos": [
-      "Do keep AI prose concise (1–2 lines per feature group) so code diffs remain the primary visual weight.",
-      "Do keep all diff hunks accounted for in the rail coverage ledger (mapped/total hunks).",
-      "Do express state changes with full borders, subtle background tints, and consistent lucide-react 1.75px stroke icons."
+      "Do match spacing, type, and color to the semantic variables in `tokens.css`; keep component rules in the existing CSS layers.",
+      "Do make hover, focus, selected, busy, empty, and error states part of the component review. Verify dark and light themes, keyboard use, and narrow screens.",
+      "Do check normal-size text against its actual surface at 4.5:1, including syntax over added/removed lines and word highlights. At narrow widths, make horizontal diff overflow discoverable and preserve a usable reading area.",
+      "Do give drawer and tab controls complete keyboard behavior as well as accessible names and selection states.",
+      "Do respect reduced-motion preferences and reserve motion for changes the reviewer needs to notice.",
+      "Do distinguish analysis scope, AI output, and review completion explicitly in labels. Show missing test coverage where the reviewer decides what to inspect."
     ],
     "donts": [
-      "Don't add eyebrow/kicker labels above headings or one-sided accent bars on rounded cards.",
-      "Don't replace syntax highlighting with flat monochrome green/red diff text.",
-      "Don't auto-expand noisy lockfiles, formatting hunks, or large test suites on initial load."
+      "Don't repeat the full PR title in the rail and toolbar.",
+      "Don't present loading placeholders that contain data from the previous PR, or use color alone to convey diff direction or status.",
+      "Don't add page-specific raw colors or late unlayered overrides for reusable controls."
     ]
   },
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "0a451404f9236d25b3bb01cded7a973552dcfe0a7f06b66fd28e2776a1ac0480"
+    "digest": "b16c2a0bf6a14da82b1aea1eba2bffa39dd72433c0b526fe62cddc543bfaf7da"
   }
 }
