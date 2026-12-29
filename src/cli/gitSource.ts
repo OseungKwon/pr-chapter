@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
+import { execGh } from './githubCli.js';
 import type { PrSourceMeta } from '../shared/types.js';
 
 const execFileAsync = promisify(execFile);
@@ -34,9 +35,8 @@ async function detectRepoName(cwd: string): Promise<string> {
 export async function loadGithubPrDiff(prRef: string, cwd: string): Promise<LoadedDiffSource> {
   const repoName = await detectRepoName(cwd);
   const [{ stdout: rawDiff }, { stdout: metaJson }] = await Promise.all([
-    runCmd('gh', ['pr', 'diff', prRef], cwd),
-    runCmd(
-      'gh',
+    execGh(['pr', 'diff', prRef], { cwd, maxBuffer: 25 * 1024 * 1024 }),
+    execGh(
       [
         'pr',
         'view',
@@ -44,7 +44,7 @@ export async function loadGithubPrDiff(prRef: string, cwd: string): Promise<Load
         '--json',
         'number,title,body,commits,url,baseRefName,headRefName,headRefOid,author',
       ],
-      cwd,
+      { cwd, maxBuffer: 25 * 1024 * 1024 },
     ),
   ]);
 

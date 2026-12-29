@@ -14,6 +14,7 @@ import type {
   SubmitReviewRequest,
 } from '../shared/types.js';
 import { createDemoSession } from './demoData.js';
+import { describeGithubCliError, execGh } from './githubCli.js';
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
 import { buildReviewSession } from './aiGrouper.js';
@@ -197,7 +198,7 @@ async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
   }
 
   try {
-    const { stdout } = await execFileAsync('gh', ['repo', 'view', '--json', 'nameWithOwner'], {
+    const { stdout } = await execGh(['repo', 'view', '--json', 'nameWithOwner'], {
       cwd: resolvedCwd,
       timeout: 8_000,
     });
@@ -208,16 +209,19 @@ async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
   }
 
   try {
-    const { stdout } = await execFileAsync('gh', ['api', 'user', '--jq', '.login'], {
+    const { stdout } = await execGh(['api', 'user', '--jq', '.login'], {
       cwd: resolvedCwd,
       timeout: 8_000,
     });
-    if (stdout.trim()) {
-      githubUser = stdout.trim();
+    const login = stdout.trim();
+    if (login && login !== 'null') {
+      githubUser = login;
       githubHost = 'github.com';
+    } else {
+      githubError = 'GitHub API 응답에서 계정명을 확인하지 못했어요.';
     }
-  } catch {
-    githubError = 'GitHub CLI 로그인이 필요합니다 (gh auth login)';
+  } catch (err) {
+    githubError = describeGithubCliError(err) ?? 'GitHub API에서 계정 정보를 가져오지 못했어요.';
   }
 
   return {

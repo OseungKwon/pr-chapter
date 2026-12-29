@@ -1,8 +1,5 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { execGh } from './githubCli.js';
 import type { ExistingPrComment } from '../shared/types.js';
-
-const execFileAsync = promisify(execFile);
 
 interface GhPullComment {
   id: number;
@@ -34,8 +31,7 @@ export async function fetchExistingPrComments(
 
   if (!owner || !repo) {
     try {
-      const { stdout } = await execFileAsync(
-        'gh',
+      const { stdout } = await execGh(
         ['repo', 'view', '--json', 'nameWithOwner'],
         { cwd },
       );
@@ -51,8 +47,7 @@ export async function fetchExistingPrComments(
   if (!owner || !repo) return [];
 
   try {
-    const { stdout } = await execFileAsync(
-      'gh',
+    const { stdout } = await execGh(
       ['api', `repos/${owner}/${repo}/pulls/${prNumber}/comments`, '--paginate'],
       { cwd, maxBuffer: 10 * 1024 * 1024 },
     );

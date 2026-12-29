@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { XIcon } from '@primer/octicons-react';
+import { SyncIcon, XIcon } from '@primer/octicons-react';
 import type { AppSettings, CliEngineId, EnvironmentInfo, ReasoningEffort, ReviewSession } from '../../shared/types';
 import { CustomSelect, type SelectOption } from './CustomSelect';
 import { Button, ICON_SIZE } from './ui';
@@ -9,6 +9,9 @@ interface SettingsDialogProps {
   session: ReviewSession;
   settings: AppSettings;
   envInfo: EnvironmentInfo | null;
+  envLoading: boolean;
+  envError: string | null;
+  onRefreshEnvironment: () => Promise<void>;
   onClose: () => void;
   onSave: (next: AppSettings, reanalyze: boolean) => Promise<void>;
   onChangeCwd: (cwd: string) => Promise<EnvironmentInfo>;
@@ -28,6 +31,9 @@ export function SettingsDialog({
   session,
   settings,
   envInfo,
+  envLoading,
+  envError,
+  onRefreshEnvironment,
   onClose,
   onSave,
   onChangeCwd,
@@ -210,18 +216,33 @@ export function SettingsDialog({
         </div>
 
         <section className="flex flex-col gap-3 border-b border-border-subtle pb-4">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span className="text-xs font-semibold text-ink-body">GitHub 계정</span>
-            {envInfo?.githubUser ? (
-              <span className="font-mono text-xs text-ink-primary">
-                @{envInfo.githubUser}
-                {envInfo.githubHost ? ` · ${envInfo.githubHost}` : ''}
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span role="status" className="text-xs">
+                {envLoading || cwdBusy ? (
+                  <span className="text-ink-muted">확인 중...</span>
+                ) : !envError && envInfo?.githubUser ? (
+                  <span className="font-mono text-ink-primary">
+                    @{envInfo.githubUser}
+                    {envInfo.githubHost ? ` · ${envInfo.githubHost}` : ''}
+                  </span>
+                ) : (
+                  <span className="text-warn">
+                    {envError ?? envInfo?.githubError ?? 'GitHub 계정 상태를 확인하지 못했어요.'}
+                  </span>
+                )}
               </span>
-            ) : (
-              <span className="text-xs text-warn">
-                {envInfo?.githubError ?? '확인 중...'}
-              </span>
-            )}
+              <Button
+                size="sm"
+                aria-label="GitHub 계정 상태 새로고침"
+                disabled={envLoading || cwdBusy}
+                onClick={() => void onRefreshEnvironment()}
+              >
+                <SyncIcon size={ICON_SIZE.xs} className={envLoading ? 'spin' : undefined} />
+                새로고침
+              </Button>
+            </div>
           </div>
 
           <div className="field">
@@ -240,7 +261,7 @@ export function SettingsDialog({
               />
               <Button
                 variant="secondary"
-                disabled={cwdBusy || !cwdDraft.trim() || cwdDraft.trim() === envInfo?.cwd}
+                disabled={envLoading || cwdBusy || !cwdDraft.trim() || cwdDraft.trim() === envInfo?.cwd}
                 onClick={() => void handleApplyCwd()}
               >
                 {cwdBusy ? '확인 중' : '적용'}

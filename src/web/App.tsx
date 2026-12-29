@@ -44,6 +44,8 @@ export function App() {
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
   const [envInfo, setEnvInfo] = useState<EnvironmentInfo | null>(null);
+  const [envLoading, setEnvLoading] = useState(true);
+  const [envError, setEnvError] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
     defaultEngine: 'auto',
     model: '',
@@ -124,19 +126,29 @@ export function App() {
     setComments(loadComments(next.diffHash || next.id));
   }, []);
 
+  const refreshEnvironment = useCallback(async (signal?: AbortSignal) => {
+    setEnvLoading(true);
+    setEnvError(null);
+    try {
+      const res = await fetch('/api/environment', { signal });
+      if (!res.ok) throw new Error();
+      const data = (await res.json()) as EnvironmentInfo;
+      if (!signal?.aborted) setEnvInfo(data);
+    } catch {
+      if (!signal?.aborted) setEnvError('GitHub 계정 상태를 확인하지 못했어요.');
+    } finally {
+      if (!signal?.aborted) setEnvLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshEnvironment(controller.signal);
+    return () => controller.abort();
+  }, [refreshEnvironment]);
+
   useEffect(() => {
     let active = true;
-    fetch('/api/environment')
-      .then(async (res) => {
-        if (!res.ok) return null;
-        return (await res.json()) as EnvironmentInfo;
-      })
-      .then((data) => {
-        if (active && data) setEnvInfo(data);
-      })
-      .catch(() => {
-        // leave null
-      });
     fetch('/api/settings')
       .then(async (res) => {
         if (!res.ok) return null;
@@ -761,6 +773,9 @@ export function App() {
         session={session}
         settings={settings}
         envInfo={envInfo}
+        envLoading={envLoading}
+        envError={envError}
+        onRefreshEnvironment={refreshEnvironment}
         onClose={() => setSettingsDialogOpen(false)}
         onSave={handleSaveSettings}
         onChangeCwd={handleChangeCwd}

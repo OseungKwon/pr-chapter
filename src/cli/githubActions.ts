@@ -1,5 +1,4 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { describeGithubCliError, execGh } from './githubCli.js';
 import type {
   MergeMethod,
   PrCheckItem,
@@ -9,10 +8,8 @@ import type {
   ReviewSession,
 } from '../shared/types.js';
 
-const execFileAsync = promisify(execFile);
-
 async function runGh(args: string[], cwd: string): Promise<string> {
-  const { stdout } = await execFileAsync('gh', args, {
+  const { stdout } = await execGh(args, {
     cwd,
     maxBuffer: 10 * 1024 * 1024,
   });
@@ -61,6 +58,8 @@ export async function listOpenPrs(
   try {
     stdout = await runGh(args, cwd);
   } catch (err) {
+    const cliError = describeGithubCliError(err);
+    if (cliError) throw new Error(cliError);
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes('no git remotes found') || msg.includes('not a git repository')) {
       throw new Error(
