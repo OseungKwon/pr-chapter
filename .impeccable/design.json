@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T13:26:00.000Z",
+  "title": "Design System: pr-lens",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Reading Canvas",
+        "canonical": "#282c34",
+        "tonalRamp": [
+          "#12151a",
+          "#1b1f26",
+          "#21252b",
+          "#282c34",
+          "#353b45",
+          "#5c6370",
+          "#abb2bf",
+          "#e5e9f0"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Index Rail",
+        "canonical": "#21252b",
+        "tonalRamp": [
+          "#111317",
+          "#181a1f",
+          "#21252b",
+          "#2c313c",
+          "#3d4452",
+          "#676f7d",
+          "#9da5b4",
+          "#dcdfe4"
+        ]
+      },
+      "accent-blue": {
+        "role": "primary",
+        "displayName": "Focus Blue",
+        "canonical": "#61afef",
+        "tonalRamp": [
+          "#15273a",
+          "#1e3a57",
+          "#2b5680",
+          "#3d78b2",
+          "#61afef",
+          "#86c4f5",
+          "#b2daf9",
+          "#e0f1fd"
+        ]
+      },
+      "diff-add": {
+        "role": "semantic",
+        "displayName": "Diff Addition Green",
+        "canonical": "#98c379",
+        "tonalRamp": [
+          "#182614",
+          "#243b1e",
+          "#36572c",
+          "#548244",
+          "#7ca661",
+          "#98c379",
+          "#bdd9a8",
+          "#e3f0da"
+        ]
+      },
+      "diff-del": {
+        "role": "semantic",
+        "displayName": "Diff Deletion Coral",
+        "canonical": "#e06c75",
+        "tonalRamp": [
+          "#321417",
+          "#501e23",
+          "#762d34",
+          "#a3404a",
+          "#cf5963",
+          "#e06c75",
+          "#ee9ca3",
+          "#f9d4d7"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Feature Title",
+        "purpose": "Active semantic feature heading inside brief card."
+      },
+      "body": {
+        "displayName": "Body Summary",
+        "purpose": "1-2 line AI functional summary and UI prose."
+      },
+      "code": {
+        "displayName": "Code Diff",
+        "purpose": "Syntax-highlighted monospace diff lines and line numbers."
+      },
+      "label": {
+        "displayName": "Metadata Label",
+        "purpose": "Layer badges, hunk ranges, and coverage ratios."
+      }
+    },
+    "shadows": [
+      {
+        "name": "dialog-overlay",
+        "value": "0 20px 50px rgba(0, 0, 0, 0.45)",
+        "purpose": "Used exclusively on the native Source/AI configuration dialog."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-transition",
+        "value": "150ms ease",
+        "purpose": "Hover, active, and filter state transitions."
+      },
+      {
+        "name": "drawer-slide",
+        "value": "200ms ease",
+        "purpose": "Mobile sidebar rail slide-in transition."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "960px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Review Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Marks the active semantic feature group as reviewed.",
+      "html": "<button class=\"ds-btn-primary\">이 기능 리뷰 완료</button>",
+      "css": ".ds-btn-primary { background: #61afef; color: #12161c; border: 1px solid #61afef; border-radius: 6px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background: #7cc0f7; }"
+    },
+    {
+      "name": "Theme Switcher",
+      "kind": "custom",
+      "description": "Three-way dark theme toggle switching chrome and syntax highlighting together.",
+      "html": "<div class=\"ds-switcher\"><button class=\"ds-th ds-on\">One Dark</button><button class=\"ds-th\">GitHub Dimmed</button><button class=\"ds-th\">GitHub Dark</button></div>",
+      "css": ".ds-switcher { display: inline-flex; padding: 2px; border-radius: 7px; background: #1d2026; border: 1px solid #353b45; gap: 2px; } .ds-th { border: none; background: transparent; color: #8b93a2; font-size: 12px; padding: 5px 10px; border-radius: 5px; cursor: pointer; } .ds-th.ds-on { background: #2c313c; color: #e5e9f0; font-weight: 600; }"
+    },
+    {
+      "name": "Layer Flow Chip",
+      "kind": "chip",
+      "description": "Interactive architectural layer filter inside a feature brief.",
+      "html": "<button class=\"ds-chip ds-chip-on\">핵심 로직 (1)</button>",
+      "css": ".ds-chip { padding: 4px 10px; border-radius: 6px; border: 1px solid #353b45; background: #282c34; color: #b8c0ce; font-family: monospace; font-size: 11.5px; cursor: pointer; } .ds-chip-on { background: rgba(97,175,239,0.14); border-color: rgba(97,175,239,0.48); color: #61afef; font-weight: 600; }"
+    },
+    {
+      "name": "Feature Rail Item",
+      "kind": "nav",
+      "description": "Semantic feature index item with proportional logic/test/noise weight bar.",
+      "html": "<button class=\"ds-rail-item\"><div class=\"ds-rail-row\"><span>웹훅 멱등성 키 검증</span><span>4</span></div><div class=\"ds-bar\"><span style=\"width:75%;background:#61afef\"></span><span style=\"width:25%;background:#98c379\"></span></div></button>",
+      "css": ".ds-rail-item { width: 260px; text-align: left; background: #2c313c; border: 1px solid rgba(97,175,239,0.48); border-radius: 8px; padding: 10px 11px; color: #e5e9f0; display: flex; flex-direction: column; gap: 7px; } .ds-rail-row { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; } .ds-bar { height: 4px; border-radius: 999px; background: #1d2026; display: flex; overflow: hidden; }"
+    },
+    {
+      "name": "Collapsible Test Drawer",
+      "kind": "card",
+      "description": "Collapsed test disclosure bar beneath logic hunks.",
+      "html": "<div class=\"ds-drawer\"><span>▸ 관련 테스트 1개 블록</span><span class=\"ds-meta\">+20 -0 · 펼치기 (t)</span></div>",
+      "css": ".ds-drawer { border: 1px solid #353b45; border-radius: 10px; background: #21252b; padding: 12px 16px; color: #b8c0ce; font-size: 13px; display: flex; justify-content: space-between; } .ds-meta { font-family: monospace; font-size: 11.5px; color: #8b93a2; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Semantic Workbench",
+    "overview": "pr-lens is built for focused, sustained code reading rather than decorative AI commentary. The interface uses a calm dark reading canvas, a committed left index rail for semantic feature navigation, and synchronized syntax-highlighting tokens across three user-selectable dark themes (One Dark default, GitHub Dark Dimmed, and GitHub Dark).",
+    "keyCharacteristics": [
+      "Instant 3-theme switching (data-theme attribute) covering both chrome surfaces and syntax tokens.",
+      "100% hunk coverage ledger in the left rail so reviewers never doubt whether changes were omitted.",
+      "Interactive architectural layer flow strip (config → types → logic → caller → collapsed tests) inside every feature brief.",
+      "Flat, hairline-bordered elevation with zero decorative drop shadows on code cards."
+    ],
+    "rules": [
+      {
+        "name": "The Synchronized Syntax Rule",
+        "body": "Switching themes updates both UI surfaces and code syntax tokens atomically through CSS variables, with zero layout reflow or re-highlighting lag.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep AI prose concise (1–2 lines per feature group) so code diffs remain the primary visual weight.",
+      "Do keep all diff hunks accounted for in the rail coverage ledger (mapped/total hunks).",
+      "Do express state changes with full borders, subtle background tints, and consistent lucide-react 1.75px stroke icons."
+    ],
+    "donts": [
+      "Don't add eyebrow/kicker labels above headings or one-sided accent bars on rounded cards.",
+      "Don't replace syntax highlighting with flat monochrome green/red diff text.",
+      "Don't auto-expand noisy lockfiles, formatting hunks, or large test suites on initial load."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "00afb7e56f57a896818509d6ccbb691272a0e41758435c37e2d7e68ad49c6117"
+  }
+}
