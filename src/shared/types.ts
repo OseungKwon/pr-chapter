@@ -197,6 +197,8 @@ export interface PrListItem {
   deletions?: number;
   approvedCount?: number;
   reviewerCount?: number;
+  headSha?: string;
+  cacheStatus?: 'synced' | 'stale';
 }
 
 export interface PrThreadComment {
@@ -294,6 +296,13 @@ export interface AnalyzeProgressEvent {
   aiBlocks?: AiBlockProgress;
   session?: ReviewSession;
   error?: string;
+}
+
+export interface RecentRepo {
+  cwd: string;
+  repoName: string;
+  repoFullName?: string;
+  lastUsedAt: number;
 }
 
 export interface EnvironmentInfo {

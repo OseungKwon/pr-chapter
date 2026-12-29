@@ -37,10 +37,10 @@ function getRepoCacheDir(cwd: string): string {
   return path.join(getCacheRoot(), repoHash);
 }
 
-function getPrCacheId(meta: PrSourceMeta): string | undefined {
-  if (meta.kind !== 'github-pr' || !meta.prUrl) return undefined;
+export function computePrCacheId(prUrl: string | undefined): string | undefined {
+  if (!prUrl) return undefined;
   try {
-    const url = new URL(meta.prUrl);
+    const url = new URL(prUrl);
     const prPath = /^\/(?:[^/]+\/){2}pull\/[1-9]\d*\/?$/i.exec(url.pathname);
     if (!prPath) return undefined;
     const pr = (url.host + prPath[0].replace(/\/$/, '')).toLowerCase();
@@ -48,6 +48,39 @@ function getPrCacheId(meta: PrSourceMeta): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+export async function readCachedPrSyncMap(
+  ttlDays: CacheTtlDays = DEFAULT_CACHE_TTL_DAYS,
+): Promise<Map<string, Set<string>>> {
+  const result = new Map<string, Set<string>>();
+  const root = getCacheRoot();
+  const cutoff = Date.now() - ttlDays * DAY_MS;
+
+  const repoDirs = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+  for (const dirEntry of repoDirs) {
+    if (!dirEntry.isDirectory()) continue;
+    const dirPath = path.join(root, dirEntry.name);
+    const files = await fs.readdir(dirPath).catch(() => []);
+    for (const file of files) {
+      const match = /^pr-([a-f0-9]{24})-[a-f0-9]{16}-[\w-]+\.json$/.exec(file);
+      if (!match) continue;
+      const prId = match[1];
+      if (await hasMergeMarker(dirPath, prId)) continue;
+      const fullPath = path.join(dirPath, file);
+      const envelope = await readFreshCacheEnvelope(fullPath, cutoff);
+      if (!envelope) continue;
+      const set = result.get(prId) ?? new Set<string>();
+      if (envelope.session.headSha) set.add(envelope.session.headSha);
+      result.set(prId, set);
+    }
+  }
+  return result;
+}
+
+function getPrCacheId(meta: PrSourceMeta): string | undefined {
+  if (meta.kind !== 'github-pr') return undefined;
+  return computePrCacheId(meta.prUrl);
 }
 
 function getCacheFilePath(dir: string, diffHash: string, engineKey: string, prId?: string): string {

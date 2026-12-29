@@ -54,7 +54,7 @@ export async function listOpenPrs(
     '--limit',
     '50',
     '--json',
-    'number,title,author,headRefName,baseRefName,updatedAt,reviewDecision,isDraft,url,additions,deletions,latestReviews,reviewRequests',
+    'number,title,author,headRefName,baseRefName,updatedAt,reviewDecision,isDraft,url,additions,deletions,latestReviews,reviewRequests,headRefOid',
   ];
   if (filter === 'review-requested') {
     args.push('--search', 'review-requested:@me');
@@ -91,6 +91,7 @@ export async function listOpenPrs(
     deletions?: number;
     latestReviews?: Array<{ author?: { login?: string } | null; state?: string }>;
     reviewRequests?: Array<{ login?: string; slug?: string; name?: string }>;
+    headRefOid?: string;
   }>;
 
   return raw.map((item) => {
@@ -120,6 +121,7 @@ export async function listOpenPrs(
       deletions: typeof item.deletions === 'number' ? item.deletions : undefined,
       approvedCount: reviewerCount > 0 ? approvedCount : undefined,
       reviewerCount: reviewerCount > 0 ? reviewerCount : undefined,
+      headSha: item.headRefOid || undefined,
     };
   });
 }

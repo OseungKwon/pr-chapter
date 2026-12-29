@@ -23,7 +23,13 @@ import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
 import { aiCliEnvironment, buildReviewSession, type AnalyzeProgressCallback } from './aiGrouper.js';
 import { readFileContextLines } from './fileContext.js';
 import { submitPrReview } from './reviewSubmitter.js';
-import { clearMergedPrCache, pruneAnalysisCache, writeSeenSnapshot } from './cacheStore.js';
+import {
+  clearMergedPrCache,
+  computePrCacheId,
+  pruneAnalysisCache,
+  readCachedPrSyncMap,
+  writeSeenSnapshot,
+} from './cacheStore.js';
 import {
   fetchPrMetaOptions,
   fetchPrStatus,
@@ -35,7 +41,11 @@ import {
   setPrThreadResolved,
   updatePrMeta,
 } from './githubActions.js';
-import type { MergeMethod as _UnusedMergeMethod, PrListItem } from '../shared/types.js';
+import type {
+  MergeMethod as _UnusedMergeMethod,
+  PrListItem,
+  RecentRepo,
+} from '../shared/types.js';
 
 const execFileAsync = promisify(execFile);
 const modelsCache = new Map<string, { fetchedAt: number; models: Array<{ value: string; label: string }> }>();
@@ -152,6 +162,50 @@ async function writeSettings(next: Partial<AppSettings>): Promise<AppSettings> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
   return normalized;
+}
+
+function getRecentReposPath(): string {
+  return path.join(path.dirname(getSettingsPath()), 'repos.json');
+}
+
+async function readRecentRepos(): Promise<RecentRepo[]> {
+  try {
+    const raw = await fs.readFile(getRecentReposPath(), 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is RecentRepo =>
+          Boolean(item) &&
+          typeof (item as RecentRepo).cwd === 'string' &&
+          typeof (item as RecentRepo).repoName === 'string',
+      )
+      .slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+async function writeRecentRepos(repos: RecentRepo[]): Promise<RecentRepo[]> {
+  const filePath = getRecentReposPath();
+  const trimmed = repos.slice(0, 20);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, `${JSON.stringify(trimmed, null, 2)}\n`, 'utf8');
+  return trimmed;
+}
+
+async function upsertRecentRepo(info: EnvironmentInfo): Promise<RecentRepo[]> {
+  const current = await readRecentRepos();
+  const next: RecentRepo[] = [
+    {
+      cwd: info.cwd,
+      repoName: info.repoName,
+      repoFullName: info.repoFullName,
+      lastUsedAt: Date.now(),
+    },
+    ...current.filter((r) => r.cwd !== info.cwd),
+  ];
+  return writeRecentRepos(next);
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -307,8 +361,73 @@ export async function startViewerServer(
       return;
     }
 
+    if (reqUrl.pathname === '/api/repos/pick' && req.method === 'POST') {
+      try {
+        let selected = '';
+        if (process.platform === 'darwin') {
+          const { stdout } = await execFileAsync('osascript', [
+            '-e',
+            'POSIX path of (choose folder with prompt "추가할 로컬 저장소 폴더를 선택해 주세요.")',
+          ]);
+          selected = stdout.trim();
+        } else if (process.platform === 'win32') {
+          const { stdout } = await execFileAsync('powershell', [
+            '-NoProfile',
+            '-Command',
+            'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; if ($f.ShowDialog() -eq "OK") { $f.SelectedPath }',
+          ]);
+          selected = stdout.trim();
+        } else {
+          const { stdout } = await execFileAsync('zenity', [
+            '--file-selection',
+            '--directory',
+            '--title=추가할 로컬 저장소 폴더를 선택해 주세요.',
+          ]);
+          selected = stdout.trim();
+        }
+        if (!selected) {
+          sendJson(res, 200, { cancelled: true });
+          return;
+        }
+        const normalized = selected.replace(/\/+$/, '') || selected;
+        sendJson(res, 200, { cancelled: false, cwd: normalized });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('User canceled') || msg.includes('-128')) {
+          sendJson(res, 200, { cancelled: true });
+          return;
+        }
+        sendJson(res, 400, { error: '폴더 선택 창을 열지 못했어요. 경로를 직접 입력해 주세요.' });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/repos' && req.method === 'GET') {
+      const currentInfo = await fetchEnvironmentInfo(activeCwd);
+      const repos = await upsertRecentRepo(currentInfo);
+      sendJson(res, 200, { repos, activeCwd });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/repos' && req.method === 'DELETE') {
+      try {
+        const body = await readJsonBody(req);
+        const target = typeof body.cwd === 'string' ? body.cwd.trim() : '';
+        const current = await readRecentRepos();
+        const next = current.filter((r) => r.cwd !== target);
+        const saved = await writeRecentRepos(next);
+        sendJson(res, 200, { repos: saved, activeCwd });
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : '저장소를 제거하지 못했어요.',
+        });
+      }
+      return;
+    }
+
     if (reqUrl.pathname === '/api/environment' && req.method === 'GET') {
       const info = await fetchEnvironmentInfo(activeCwd);
+      void upsertRecentRepo(info).catch(() => {});
       sendJson(res, 200, info);
       return;
     }
@@ -439,21 +558,38 @@ export async function startViewerServer(
           rawFilter === 'authored'
             ? rawFilter
             : 'all';
+        const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
+        const targetCwd = requestedCwd ? path.resolve(requestedCwd) : activeCwd;
         const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
-        const cacheKey = `${activeCwd}|${filter}`;
+        const annotateCache = async (items: PrListItem[]): Promise<PrListItem[]> => {
+          const { cacheTtlDays } = await readSettings();
+          const syncMap = await readCachedPrSyncMap(cacheTtlDays);
+          return items.map((item) => {
+            const prId = computePrCacheId(item.url);
+            if (!prId) return { ...item, cacheStatus: undefined };
+            const shas = syncMap.get(prId);
+            if (!shas) return { ...item, cacheStatus: undefined };
+            if (!item.headSha || shas.has(item.headSha)) {
+              return { ...item, cacheStatus: 'synced' as const };
+            }
+            return { ...item, cacheStatus: 'stale' as const };
+          });
+        };
+
+        const cacheKey = `${targetCwd}|${filter}`;
         const cached = prListCache.get(cacheKey);
         if (!forceRefresh && cached && Date.now() - cached.fetchedAt < PR_LIST_CACHE_TTL_MS) {
-          sendJson(res, 200, { prs: cached.prs });
+          sendJson(res, 200, { prs: await annotateCache(cached.prs) });
           return;
         }
         const prs =
           filter === 'global-review-requested'
-            ? await searchMyPrs(activeCwd, 'review-requested')
+            ? await searchMyPrs(targetCwd, 'review-requested')
             : filter === 'authored'
-              ? await searchMyPrs(activeCwd, 'authored')
-              : await listOpenPrs(activeCwd, filter);
+              ? await searchMyPrs(targetCwd, 'authored')
+              : await listOpenPrs(targetCwd, filter);
         prListCache.set(cacheKey, { fetchedAt: Date.now(), prs });
-        sendJson(res, 200, { prs });
+        sendJson(res, 200, { prs: await annotateCache(prs) });
       } catch (err) {
         sendJson(res, 400, {
           error:

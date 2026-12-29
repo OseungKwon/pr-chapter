@@ -160,7 +160,7 @@ function buildPrompt(
     '규칙:',
     '1. groups는 2~6개 사이로, 리뷰어가 읽기 좋은 기능 흐름 순서대로 정렬하고 id를 "g1", "g2", ... 로 붙이세요.',
     '2. fileMap에 아래 입력 파일 목록의 모든 filePath를 빠짐없이 한 번씩 넣고 가장 잘 맞는 그룹 id("g1" 등)에 매핑하세요.',
-    '3. 한 파일 안에 서로 다른 기능의 hunk가 섞여 있는 경우에만 hunkOverrides에 해당 짧은 id("h1" 등) → 그룹 id를 지정해 분리하세요. (대부분의 파일은 fileMap만으로 충분합니다.)',
+    '3. 대부분의 단일 기능 파일은 fileMap만으로 충분하지만, types.ts·server.ts·App.tsx·en.json처럼 한 파일 안에 서로 다른 기능의 hunk가 섞인 공용 파일은 반드시 hunkOverrides에 짧은 id("h1" 등) → 해당 기능 그룹 id를 지정해 hunk 단위로 분리하세요. 예: types.ts의 캐시 타입은 "g1", PR 목록 타입은 "g2"로 분리.',
     '4. 테스트 hunk(isTest: true)는 관련 기능 그룹으로 매핑하면 서버가 자동으로 test 영역으로 분리합니다.',
     '5. symbolNotes에는 입력 hunk의 symbols 중 핵심 함수/타입/인터페이스의 역할을 한 문장으로 적으세요.',
     '6. 반드시 아래 JSON 형식만 출력하고 마크다운 코드펜스나 부가 설명을 붙이지 마세요.',

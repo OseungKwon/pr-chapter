@@ -1,4 +1,5 @@
 import { useLanguage } from '../lib/i18n';
+import { FoldIcon, UnfoldIcon } from '@primer/octicons-react';
 import type { DiffHunk, FeatureGroup, HunkLayer } from '../../shared/types';
 import { cn } from './ui';
 
@@ -9,6 +10,8 @@ interface FeatureBriefProps {
   selectedLayer: HunkLayer | 'all';
   onSelectLayer: (layer: HunkLayer | 'all') => void;
   onJumpToTests: () => void;
+  allCollapsed?: boolean;
+  onToggleCollapseAll?: () => void;
 }
 
 const LAYER_LABELS: Record<HunkLayer, string> = {
@@ -32,6 +35,8 @@ export function FeatureBrief({
   selectedLayer,
   onSelectLayer,
   onJumpToTests,
+  allCollapsed = false,
+  onToggleCollapseAll,
 }: FeatureBriefProps) {
   const { t } = useLanguage();
   const layerCounts = new Map<HunkLayer, number>();
@@ -106,6 +111,17 @@ export function FeatureBrief({
                 {t('테스트 접힘')} <span className="font-mono text-xs text-ink-muted">{testCount}</span>
               </button>
             </>
+          )}
+
+          {onToggleCollapseAll && logicHunks.length > 0 && (
+            <button
+              type="button"
+              onClick={onToggleCollapseAll}
+              className="ml-auto mb-2 inline-flex cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-2 py-1 text-xs font-medium text-ink-muted transition-colors hover:bg-surface hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-accent-border"
+            >
+              {allCollapsed ? <UnfoldIcon size={12} /> : <FoldIcon size={12} />}
+              <span>{allCollapsed ? t('모두 펼치기') : t('모두 접기')}</span>
+            </button>
           )}
         </div>
       )}
