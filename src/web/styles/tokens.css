@@ -1,0 +1,229 @@
+/* High-clarity dark theme tokens + lightweight design system scale */
+
+:root {
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radius scale */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+
+  /* Typography scale */
+  --font-sans: 'IBM Plex Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 19px;
+
+  /* Control heights */
+  --control-sm: 26px;
+  --control-md: 32px;
+  --control-lg: 38px;
+  --badge-height: 22px;
+
+  /* Layout */
+  --rail-width: 296px;
+  --topbar-height: 54px;
+  --reading-max-width: 1080px;
+
+  /* Motion */
+  --ease-ui: 150ms ease;
+}
+
+:root,
+[data-theme='one-dark'] {
+  color-scheme: dark;
+
+  --bg-canvas: #161920;
+  --bg-rail: #11141a;
+  --bg-elevated: #1c2029;
+  --bg-surface: #252b37;
+  --bg-subtle: #14171e;
+  --bg-hover: #2a3140;
+
+  --border-default: #323a49;
+  --border-subtle: #242a36;
+  --border-strong: #495469;
+
+  --text-primary: #f4f7fb;
+  --text-body: #d3dbe8;
+  --text-muted: #98a4b8;
+  --text-faint: #758298;
+
+  --accent: #6cb8ff;
+  --accent-hover: #8ac7ff;
+  --accent-ink: #0b111a;
+  --accent-soft: rgba(108, 184, 255, 0.16);
+  --accent-border: rgba(108, 184, 255, 0.58);
+
+  --status-success: #7ee787;
+  --status-success-soft: rgba(126, 231, 135, 0.15);
+  --status-warn: #f2cc60;
+  --status-warn-soft: rgba(242, 204, 96, 0.16);
+  --status-danger: #ff7b72;
+  --status-danger-soft: rgba(255, 123, 114, 0.16);
+
+  --diff-add-bg: rgba(46, 184, 102, 0.11);
+  --diff-add-gutter: rgba(46, 184, 102, 0.18);
+  --diff-add-sign: #6ee79a;
+  --diff-word-add: rgba(63, 214, 125, 0.28);
+  --diff-del-bg: rgba(248, 81, 73, 0.13);
+  --diff-del-gutter: rgba(248, 81, 73, 0.21);
+  --diff-del-sign: #ff7b72;
+  --diff-word-del: rgba(255, 97, 89, 0.30);
+
+  --bar-logic: #6cb8ff;
+  --bar-test: #7ee787;
+  --bar-noise: #69758a;
+
+  /* Vivid One Dark syntax highlighting for crisp legibility */
+  --syn-plain: #e2e8f2;
+  --syn-keyword: #dc94ff;
+  --syn-string: #a6e37a;
+  --syn-function: #76c1ff;
+  --syn-type: #f7d083;
+  --syn-number: #f4af72;
+  --syn-variable: #ff8a93;
+  --syn-operator: #6edbe6;
+  --syn-comment: #8c98ad;
+  --syn-attr: #f4af72;
+
+  --selection-bg: rgba(108, 184, 255, 0.32);
+  --scrollbar-thumb: #3c4659;
+  --scrollbar-track: transparent;
+}
+
+[data-theme='github-dimmed'] {
+  color-scheme: dark;
+
+  --bg-canvas: #191e24;
+  --bg-rail: #13171d;
+  --bg-elevated: #20262e;
+  --bg-surface: #2a323d;
+  --bg-subtle: #161b21;
+  --bg-hover: #303946;
+
+  --border-default: #3a4452;
+  --border-subtle: #2a323c;
+  --border-strong: #546173;
+
+  --text-primary: #f0f6fc;
+  --text-body: #d0dae6;
+  --text-muted: #96a4b5;
+  --text-faint: #768496;
+
+  --accent: #6cb6ff;
+  --accent-hover: #8ac5ff;
+  --accent-ink: #0b1118;
+  --accent-soft: rgba(108, 182, 255, 0.16);
+  --accent-border: rgba(108, 182, 255, 0.56);
+
+  --status-success: #6bc46d;
+  --status-success-soft: rgba(107, 196, 109, 0.16);
+  --status-warn: #e0ad48;
+  --status-warn-soft: rgba(224, 173, 72, 0.16);
+  --status-danger: #ff7b72;
+  --status-danger-soft: rgba(255, 123, 114, 0.16);
+
+  --diff-add-bg: rgba(70, 170, 88, 0.12);
+  --diff-add-gutter: rgba(70, 170, 88, 0.2);
+  --diff-add-sign: #78d87a;
+  --diff-word-add: rgba(87, 196, 104, 0.29);
+  --diff-del-bg: rgba(244, 96, 86, 0.13);
+  --diff-del-gutter: rgba(244, 96, 86, 0.22);
+  --diff-del-sign: #ff837a;
+  --diff-word-del: rgba(244, 96, 86, 0.31);
+
+  --bar-logic: #6cb6ff;
+  --bar-test: #6bc46d;
+  --bar-noise: #707d8c;
+
+  /* Crisp GitHub Dark Dimmed syntax highlighting */
+  --syn-plain: #e2eaf2;
+  --syn-keyword: #ff857c;
+  --syn-string: #a6d8ff;
+  --syn-function: #e4c7ff;
+  --syn-type: #ffaf66;
+  --syn-number: #7ec4ff;
+  --syn-variable: #ffaf66;
+  --syn-operator: #7ec4ff;
+  --syn-comment: #8c9aa8;
+  --syn-attr: #7ec4ff;
+
+  --selection-bg: rgba(108, 182, 255, 0.32);
+  --scrollbar-thumb: #414c5b;
+  --scrollbar-track: transparent;
+}
+
+[data-theme='github-dark'] {
+  color-scheme: dark;
+
+  --bg-canvas: #090c10;
+  --bg-rail: #0d1117;
+  --bg-elevated: #0f141b;
+  --bg-surface: #18202a;
+  --bg-subtle: #0b0f14;
+  --bg-hover: #212b38;
+
+  --border-default: #303945;
+  --border-subtle: #1f2630;
+  --border-strong: #4d5866;
+
+  --text-primary: #ffffff;
+  --text-body: #dde5ef;
+  --text-muted: #9da7b4;
+  --text-faint: #7b8592;
+
+  --accent: #58a6ff;
+  --accent-hover: #79bcff;
+  --accent-ink: #070b11;
+  --accent-soft: rgba(88, 166, 255, 0.16);
+  --accent-border: rgba(88, 166, 255, 0.6);
+
+  --status-success: #56d364;
+  --status-success-soft: rgba(86, 211, 100, 0.16);
+  --status-warn: #e3b341;
+  --status-warn-soft: rgba(227, 179, 65, 0.16);
+  --status-danger: #ff7b72;
+  --status-danger-soft: rgba(255, 123, 114, 0.16);
+
+  --diff-add-bg: rgba(46, 180, 78, 0.13);
+  --diff-add-gutter: rgba(46, 180, 78, 0.22);
+  --diff-add-sign: #56d364;
+  --diff-word-add: rgba(63, 200, 96, 0.32);
+  --diff-del-bg: rgba(248, 81, 73, 0.14);
+  --diff-del-gutter: rgba(248, 81, 73, 0.24);
+  --diff-del-sign: #ff7b72;
+  --diff-word-del: rgba(248, 81, 73, 0.34);
+
+  --bar-logic: #58a6ff;
+  --bar-test: #56d364;
+  --bar-noise: #5a6472;
+
+  /* Crisp GitHub Dark Default syntax highlighting */
+  --syn-plain: #eef3f9;
+  --syn-keyword: #ff877e;
+  --syn-string: #b3dcff;
+  --syn-function: #ddbaff;
+  --syn-type: #ffb66e;
+  --syn-number: #8ac9ff;
+  --syn-variable: #ffb66e;
+  --syn-operator: #8ac9ff;
+  --syn-comment: #95a0ad;
+  --syn-attr: #8ac9ff;
+
+  --selection-bg: rgba(88, 166, 255, 0.34);
+  --scrollbar-thumb: #36404e;
+  --scrollbar-track: transparent;
+}
