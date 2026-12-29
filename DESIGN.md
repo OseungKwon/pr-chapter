@@ -15,7 +15,7 @@ colors:
   accent: "#e5e9f0"
   accent-ink: "#181b20"
   diff-add: "#98c379"
-  diff-del: "#e06c75"
+  diff-del: "#f28b96"
   status-warn: "#e5c07b"
 typography:
   title:
@@ -47,7 +47,9 @@ rounded:
 spacing:
   xs: "4px"
   sm: "8px"
+  compact: "12px"
   md: "16px"
+  roomy: "20px"
   lg: "24px"
   xl: "32px"
 ---
@@ -62,38 +64,60 @@ spacing:
 
 AI stays quiet and bounded to a one-to-two-line functional brief at the top of each feature group. Mechanical noise and test files remain intact for trust, yet stay folded out of the primary reading path until explicitly opened.
 
-## Layout & Information Architecture
+## Colors
 
-- **Desktop (>960px):** Two-column grid with a `280px` sticky left rail and a flexible main column (`minmax(0, 1fr)`), a `48px` sticky top bar, and a `1080px` reading column (`--reading-max-width`). Both `PR 개요` and feature group views share the same left reading edge (with prose capped at `72ch` inside `PR 개요`).
-- **SidebarRail (`280px`):**
-  - Header: `pr-chapter` brand, PR title, `#number · branch`, and `mapped/total hunks · %` coverage line.
-  - PR-level entry: `PR 개요` sits directly below the coverage line and above the `기능별 / 파일별` tablist so it remains visible regardless of list mode.
-  - Navigation list: `기능별` (feature groups + separated noise groups) or `파일별` (flat sorted file index).
-  - Footer utility bar: compact AI fallback card (when needed), quiet keyboard hint (`j/k 이동 · t 테스트 · ⌘K 검색`), and `AI 설정` button.
-- **TopBar (`48px`):**
-  - Left: mobile menu toggle (<=960px) + concise PR/source switcher (`repo / #number ▾`) + analyzing status pill.
-  - Right: optional `새 변경 N` toggle, `검색 ⌘K`, `화면` popover (Unified/Split + 5 themes), `PR · 머지` (GitHub PRs, desktop), and primary `리뷰 제출` CTA.
-- **Mobile (<=960px):** Left rail slides in as a drawer (`z-index: 60` over backdrop `50`). TopBar hides desktop-only controls (`PR · 머지` moves into the rail footer and `PR 개요` header), and diff views automatically render in Unified mode while preserving desktop preference.
+| Role | Tokens | Usage |
+| --- | --- | --- |
+| Reading canvas and navigation | `--bg-canvas`, `--bg-rail`, `--bg-surface`, `--bg-subtle` | Use tonal changes to distinguish canvas, navigation, and contained controls. |
+| Text and emphasis | `--text-primary`, `--text-body`, `--text-muted`, `--accent` | Reserve the strongest contrast for headings, active choices, and keyboard focus. Keep muting to secondary metadata. |
+| Status and diff | `--status-success`, `--status-danger`, `--status-warn` and the diff/syntax tokens | Pair color with text, a sign, or an icon. Added and removed lines retain `+` and `−` cues. |
 
-## Colors & Themes
+Runtime colors come from `src/web/styles/tokens.css`. Its five themes switch chrome, status colors, and syntax together through `data-theme`. `src/web/styles/tailwind.css` maps the same variables into utility classes. Frontmatter records the One Dark baseline.
 
-All colors resolve through CSS custom properties in `src/web/styles/tokens.css` and are mapped to Tailwind v4 tokens in `src/web/styles/tailwind.css`.
+## Typography
 
-- **Neutral Accent:** High-contrast monochrome accent (`#e5e9f0` on dark, `#1f2328` on light) keeps visual focus on syntax-highlighted code and semantic diff signals.
-- **Semantic Status:** Green (`--status-success`) for additions and tests, coral/red (`--status-danger`) for deletions and errors, amber (`--status-warn`) for types/warnings.
-- **Synchronized Syntax:** Switching `data-theme` updates both chrome surfaces and syntax tokens atomically.
+- **IBM Plex Sans KR** for headings, labels, and Korean prose. Use the established 19px title and 14px body scale. Keep action labels readable when compressed into a toolbar.
+- **JetBrains Mono** for code, line numbers, paths, and compact numeric metadata. Use the existing 11px label scale for secondary values and preserve tabular numerals so changing counts and timers stay aligned.
+- Let the file path, changed lines, and feature title carry hierarchy. Secondary detail can wrap or disclose on demand where the full value is still accessible.
 
-## Icons & Controls
+## Layout
 
-- Icons come from `@primer/octicons-react` in consistent sizes (`ICON_SIZE`).
-- Component styles in `src/web/styles/app.css` are wrapped inside `@layer components` so Tailwind v4 `@layer utilities` rules apply predictably.
-- Keyboard shortcuts: `j`/`k` navigate groups, `t` toggles the test drawer, `⌘K` / `/` opens quick search (guarded against all open dialogs including `PR · 머지`).
-- Inline diff `+` comment buttons support both pointer drag/shift-click ranges and keyboard activation (`onClick` with `detail === 0`).
+- Desktop uses the 280px sticky rail, 48px sticky top bar, and a reading column up to 1080px. Align feature briefs, PR overview, progress panels, and diff blocks to that column. Limit overview prose to 72ch.
+- The rail shows the PR title, the overview entry with hunk and line stats, then feature/file navigation. The toolbar carries source switching and review actions. Display settings stay in the toolbar and repository/AI settings stay in the rail footer.
+- At 960px and below, the rail becomes a drawer and the diff uses Unified mode. At 480px and below, progress metadata can wrap below the stage title. Test long PR titles, branch names, and filenames at 390px.
+- Use the 4/8/12/16/20/24/32px spacing scale for navigation, controls, and reading sections.
+
+## Elevation & Depth
+
+Use surface tone and thin dividers for the normal reading plane. Use the existing popover shadow (`0 10px 24px rgba(0, 0, 0, 0.5)`) for floating controls that overlap content. Keep sticky reading controls below the toolbar and dialogs above both.
+
+## Shapes
+
+Use 5px for compact controls, 7px for contained controls, and 8px for panels. Reserve pill shapes for short badges and indicators. Components share the existing 26/30/36px control-height scale. For touch and icon-only actions, verify the actual hit area and separation from neighboring controls.
+
+## Components
+
+| Pattern | Reuse and behavior |
+| --- | --- |
+| Buttons and icon actions | Reuse `Button` and `ICON_SIZE` from `src/web/components/ui/` and Primer Octicons. Give icon-only controls accessible names. Keep focus visible and convey the current, disabled, and busy states separately. |
+| PR and feature navigation | Reuse `SidebarRail` and `TopBar`. Keep clearly labeled hunk mapping coverage and line totals inside the PR overview entry when an overview exists. For local diffs without an overview, render the stats as static content. Use a visible selected state plus `aria-current` for the active destination. |
+| Diff and disclosures | Reuse `HunkCard` and `CollapsibleDrawer`. Show a horizontal scrolling hint only when code overflows. Keep the filename and line signs legible, disclose tests and extra context inline, preserve the reader’s position when prepending lines, and keep the pointer steady during context loading. |
+| Analysis progress | Reuse `AnalyzeProgress` for the target, current stage, and elapsed time. Announce stage changes without announcing the clock or log stream every second. Keep raw output in an expandable detail. During a source switch, use content-free skeletons until the new review is ready. |
+| Dialogs and recovery | Use the existing native dialog shell and one primary action. Place failures where the action was initiated, preserve the last usable review, and retry the same target. Check keyboard entry, Escape, and focus return. |
 
 ## Do's and Don'ts
 
-- **Do** keep `PR 개요` above the `기능별 / 파일별` tablist and align its left edge with feature diff cards.
-- **Do** keep `AI 설정` in the rail utility footer and `화면` (display mode & theme) in the TopBar popover so their roles stay distinct.
-- **Do** surface missing tests (`테스트 미포함`) honestly in `FeatureBrief` instead of leaving `testCount === 0` silent.
-- **Don't** duplicate PR titles simultaneously in both `TopBar` and `SidebarRail`.
-- **Don't** place unlayered overrides after `@media (max-width: 960px)` in `app.css`.
+### Do
+
+- **Do** match spacing, type, and color to the semantic variables in `tokens.css`; keep component rules in the existing CSS layers.
+- **Do** make hover, focus, selected, busy, empty, and error states part of the component review. Verify dark and light themes, keyboard use, and narrow screens.
+- **Do** check normal-size text against its actual surface at 4.5:1, including syntax over added/removed lines and word highlights. At narrow widths, make horizontal diff overflow discoverable and preserve a usable reading area.
+- **Do** give drawer and tab controls complete keyboard behavior as well as accessible names and selection states.
+- **Do** respect reduced-motion preferences and reserve motion for changes the reviewer needs to notice.
+- **Do** distinguish analysis scope, AI output, and review completion explicitly in labels. Show missing test coverage where the reviewer decides what to inspect.
+
+### Don't
+
+- **Don't** repeat the full PR title in the rail and toolbar.
+- **Don't** present loading placeholders that contain data from the previous PR, or use color alone to convey diff direction or status.
+- **Don't** add page-specific raw colors or late unlayered overrides for reusable controls.
