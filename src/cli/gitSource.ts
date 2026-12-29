@@ -60,7 +60,7 @@ export async function loadGithubPrDiff(prRef: string, cwd: string): Promise<Load
     author?: { login?: string };
   };
 
-  const trimmedBody = parsed.body?.trim().slice(0, 1200) || undefined;
+  const trimmedBody = parsed.body?.trim() || undefined;
   const commitMessages = parsed.commits
     ?.map((c) => c.messageHeadline?.trim())
     .filter((m): m is string => Boolean(m))

@@ -8,6 +8,7 @@ import type {
   FeatureGroup,
   HunkLayer,
   PrSourceMeta,
+  ReasoningEffort,
   ReviewSession,
 } from '../shared/types.js';
 import {
@@ -102,7 +103,7 @@ function buildPrompt(
   ];
 
   if (meta.body) {
-    contextLines.push('', 'PR 설명:', meta.body);
+    contextLines.push('', 'PR 설명:', meta.body.slice(0, 1200));
   }
   if (meta.commitMessages && meta.commitMessages.length > 0) {
     contextLines.push('', '커밋 메시지:', ...meta.commitMessages.map((m) => `- ${m}`));
@@ -154,18 +155,30 @@ function runCliSubprocess(
   engine: 'agy' | 'claude' | 'gemini' | 'codex',
   prompt: string,
   cwd: string,
+  options?: { model?: string; reasoningEffort?: ReasoningEffort },
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const useStdin = engine === 'claude' || engine === 'codex';
+    const model = options?.model?.trim();
+    const effort =
+      options?.reasoningEffort && options.reasoningEffort !== 'default'
+        ? options.reasoningEffort
+        : undefined;
     let args: string[];
     if (engine === 'agy') {
       args = ['-p', prompt, '--output-format', 'text', '--print-timeout', '90s'];
+      if (model) args.push('--model', model);
     } else if (engine === 'claude') {
       args = ['-p', '--output-format', 'text'];
+      if (model) args.push('--model', model);
+      if (effort) args.push('--effort', effort);
     } else if (engine === 'gemini') {
       args = ['-p', prompt, '-o', 'text'];
+      if (model) args.push('-m', model);
     } else {
       args = ['exec', '-'];
+      if (model) args.push('-m', model);
+      if (effort) args.push('-c', `model_reasoning_effort=${effort}`);
     }
 
     const child = spawn(engine, args, {
@@ -396,11 +409,13 @@ export async function buildReviewSession(params: {
   hunks: DiffHunk[];
   meta: PrSourceMeta;
   preferredEngine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
+  model?: string;
+  reasoningEffort?: ReasoningEffort;
   cwd: string;
   headSha?: string;
   noCache?: boolean;
 }): Promise<ReviewSession> {
-  const { hunks, meta, preferredEngine, cwd, headSha, noCache } = params;
+  const { hunks, meta, preferredEngine, model, reasoningEffort, cwd, headSha, noCache } = params;
   const availableCliEngines = await detectAvailableCliEngines();
   const symbolGraph = buildSymbolGraph(hunks);
   const withSymbols = hunks.map((h) => ({
@@ -481,7 +496,7 @@ export async function buildReviewSession(params: {
         symbolGraph.edges,
         symbolGraph.hunkSymbols,
       );
-      const raw = await runCliSubprocess(targetCli, prompt, cwd);
+      const raw = await runCliSubprocess(targetCli, prompt, cwd, { model, reasoningEffort });
       const extracted = extractJsonResponse(raw);
       if (extracted?.groups) {
         chosenEngine = targetCli;

@@ -1,8 +1,11 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ReviewSession, SubmitReviewRequest } from '../shared/types.js';
+import os from 'node:os';
+import type { AppSettings, MergeMethod, ReasoningEffort, ReviewSession, SubmitReviewRequest } from '../shared/types.js';
 import { createDemoSession } from './demoData.js';
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
@@ -18,7 +21,117 @@ import {
   replyToPrThread,
   setPrThreadResolved,
 } from './githubActions.js';
-import type { MergeMethod } from '../shared/types.js';
+import type { MergeMethod as _UnusedMergeMethod } from '../shared/types.js';
+
+const execFileAsync = promisify(execFile);
+const modelsCache = new Map<string, { fetchedAt: number; models: Array<{ value: string; label: string }> }>();
+
+async function fetchEngineModels(engine: string, cwd: string): Promise<Array<{ value: string; label: string }>> {
+  const cached = modelsCache.get(engine);
+  if (cached && Date.now() - cached.fetchedAt < 5 * 60_000) {
+    return cached.models;
+  }
+
+  let models: Array<{ value: string; label: string }> = [];
+
+  if (engine === 'agy') {
+    const { stdout } = await execFileAsync('agy', ['models'], {
+      cwd,
+      timeout: 15_000,
+      env: { ...process.env, NO_COLOR: '1' },
+    });
+    const clean = stdout.replace(/\r/g, '\n');
+    for (const line of clean.split('\n')) {
+      const trimmed = line.replace(/^.*Fetching available models\.\.\.\s*/, '').trim();
+      if (!trimmed) continue;
+      const match = trimmed.match(/^([a-z0-9._-]+)\s+(.+)$/i);
+      if (match) {
+        models.push({ value: match[1], label: match[2].trim() });
+      }
+    }
+  } else if (engine === 'gemini') {
+    const { stdout } = await execFileAsync('gemini', ['--list-models'], {
+      cwd,
+      timeout: 15_000,
+      env: { ...process.env, NO_COLOR: '1' },
+    });
+    for (const line of stdout.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('Available ') || trimmed.startsWith('Description:') || trimmed.startsWith('Context limit:') || trimmed.startsWith('Loaded ')) {
+        continue;
+      }
+      const match = trimmed.match(/^([a-z0-9._-]+)\s+\((.+)\)$/i);
+      if (match) {
+        models.push({ value: match[1], label: match[2].trim() });
+      }
+    }
+  } else if (engine === 'codex') {
+    const cachePath = path.join(os.homedir(), '.codex', 'models_cache.json');
+    const raw = await fs.readFile(cachePath, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      models?: Array<{ slug?: string; display_name?: string; visibility?: string }>;
+    };
+    for (const m of parsed.models ?? []) {
+      if (!m.slug || m.visibility === 'hide') continue;
+      models.push({ value: m.slug, label: m.display_name?.trim() || m.slug });
+    }
+  } else if (engine === 'claude') {
+    // Claude CLI has no --list-models subcommand; expose its documented aliases.
+    models = [
+      { value: 'sonnet', label: 'sonnet (균형 · 권장)' },
+      { value: 'opus', label: 'opus (복잡한 PR)' },
+      { value: 'haiku', label: 'haiku (빠른 분석)' },
+    ];
+  }
+
+  modelsCache.set(engine, { fetchedAt: Date.now(), models });
+  return models;
+}
+
+const DEFAULT_SETTINGS: AppSettings = {
+  defaultEngine: 'auto',
+  model: '',
+  reasoningEffort: 'default',
+  useCache: true,
+};
+
+function getSettingsPath(): string {
+  return path.join(os.homedir(), '.config', 'pr-chapter', 'settings.json');
+}
+
+function normalizeSettings(raw: Partial<AppSettings>): AppSettings {
+  const validEngines = new Set(['auto', 'agy', 'claude', 'gemini', 'codex', 'none']);
+  const validEfforts = new Set<ReasoningEffort>(['default', 'low', 'medium', 'high']);
+  return {
+    defaultEngine:
+      typeof raw.defaultEngine === 'string' && validEngines.has(raw.defaultEngine)
+        ? (raw.defaultEngine as AppSettings['defaultEngine'])
+        : DEFAULT_SETTINGS.defaultEngine,
+    model: typeof raw.model === 'string' ? raw.model.trim().slice(0, 120) : '',
+    reasoningEffort:
+      typeof raw.reasoningEffort === 'string' && validEfforts.has(raw.reasoningEffort as ReasoningEffort)
+        ? (raw.reasoningEffort as ReasoningEffort)
+        : 'default',
+    useCache: typeof raw.useCache === 'boolean' ? raw.useCache : true,
+  };
+}
+
+async function readSettings(): Promise<AppSettings> {
+  try {
+    const raw = await fs.readFile(getSettingsPath(), 'utf8');
+    return normalizeSettings(JSON.parse(raw) as Partial<AppSettings>);
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+async function writeSettings(next: Partial<AppSettings>): Promise<AppSettings> {
+  const normalized = normalizeSettings(next);
+  const filePath = getSettingsPath();
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
+  return normalized;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -69,6 +182,39 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/session' && req.method === 'GET') {
       sendJson(res, 200, currentSession);
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/models' && req.method === 'GET') {
+      const engine = reqUrl.searchParams.get('engine') ?? '';
+      try {
+        const models = await fetchEngineModels(engine, options.cwd);
+        sendJson(res, 200, { models });
+      } catch (err) {
+        sendJson(res, 400, {
+          models: [],
+          error: err instanceof Error ? err.message : '모델 목록을 불러오지 못했습니다.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/settings' && req.method === 'GET') {
+      const settings = await readSettings();
+      sendJson(res, 200, settings);
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/settings' && req.method === 'PUT') {
+      try {
+        const body = await readJsonBody(req);
+        const saved = await writeSettings(body as Partial<AppSettings>);
+        sendJson(res, 200, saved);
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : '설정을 저장하지 못했습니다.',
+        });
+      }
       return;
     }
 
@@ -247,10 +393,16 @@ export async function startViewerServer(
     if (reqUrl.pathname === '/api/reanalyze' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
+        const savedSettings = await readSettings();
         const source = (body.source as string | undefined) ?? 'current';
         const engine =
-          (body.engine as 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none') ?? 'auto';
-        const noCache = Boolean(body.noCache);
+          (body.engine as AppSettings['defaultEngine'] | undefined) ?? savedSettings.defaultEngine;
+        const model =
+          typeof body.model === 'string' ? body.model.trim() : savedSettings.model;
+        const reasoningEffort =
+          (body.reasoningEffort as ReasoningEffort | undefined) ?? savedSettings.reasoningEffort;
+        const noCache =
+          typeof body.noCache === 'boolean' ? body.noCache : !savedSettings.useCache;
 
         if (source === 'demo') {
           currentSession = await createDemoSession();
@@ -258,13 +410,20 @@ export async function startViewerServer(
           return;
         }
 
-        if (source === 'pr' && typeof body.prRef === 'string' && body.prRef.trim()) {
-          const loaded = await loadGithubPrDiff(body.prRef.trim(), options.cwd);
+        if (source === 'pr') {
+          const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';
+          if (!prRef) {
+            sendJson(res, 400, { error: 'PR 번호 또는 URL을 입력하거나 목록에서 선택하세요.' });
+            return;
+          }
+          const loaded = await loadGithubPrDiff(prRef, options.cwd);
           const hunks = parseUnifiedDiff(loaded.rawDiff);
           currentSession = await buildReviewSession({
             hunks,
             meta: loaded.meta,
             preferredEngine: engine,
+            model,
+            reasoningEffort,
             cwd: options.cwd,
             headSha: loaded.headSha,
             noCache,
@@ -277,10 +436,18 @@ export async function startViewerServer(
           const base = typeof body.base === 'string' && body.base.trim() ? body.base.trim() : undefined;
           const loaded = await loadLocalGitDiff(options.cwd, { base });
           const hunks = parseUnifiedDiff(loaded.rawDiff);
+          if (hunks.length === 0) {
+            sendJson(res, 400, {
+              error: '비교할 로컬 git 변경 내역이 없습니다. 기준 브랜치를 지정하거나 GitHub PR을 선택하세요.',
+            });
+            return;
+          }
           currentSession = await buildReviewSession({
             hunks,
             meta: loaded.meta,
             preferredEngine: engine,
+            model,
+            reasoningEffort,
             cwd: options.cwd,
             headSha: loaded.headSha,
             noCache,
@@ -294,6 +461,8 @@ export async function startViewerServer(
           hunks: existingHunks,
           meta: currentSession.meta,
           preferredEngine: engine,
+          model,
+          reasoningEffort,
           cwd: options.cwd,
           headSha: currentSession.headSha,
           noCache,

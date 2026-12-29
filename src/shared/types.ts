@@ -218,3 +218,12 @@ export interface PrStatusInfo {
 }
 
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
+
+export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high';
+
+export interface AppSettings {
+  defaultEngine: 'auto' | CliEngineId | 'none';
+  model: string;
+  reasoningEffort: ReasoningEffort;
+  useCache: boolean;
+}
