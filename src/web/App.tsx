@@ -24,6 +24,8 @@ import {
   saveViewMode,
 } from './lib/storage';
 import { usePrHeadUpdate } from './lib/usePrHeadUpdate';
+import { usePrStatus } from './lib/usePrStatus';
+import { buildSessionPath, parseRoute, syncBrowserUrl } from './lib/routes';
 import { SidebarRail } from './components/SidebarRail';
 import { TopBar } from './components/TopBar';
 import { FeatureBrief } from './components/FeatureBrief';
@@ -49,6 +51,7 @@ export function App() {
   const [testsOpen, setTestsOpen] = useState(false);
   const [comments, setComments] = useState<InlineCommentDraft[]>([]);
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
+  const [showHome, setShowHome] = useState(false);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
   const [envInfo, setEnvInfo] = useState<EnvironmentInfo | null>(null);
   const [envLoading, setEnvLoading] = useState(true);
@@ -97,6 +100,7 @@ export function App() {
   const isSwitching = analyzingState?.mode === 'switch';
   const switchingTargetLabel = isSwitching ? analyzingState.targetLabel : null;
   const { update: prUpdate, dismiss: dismissPrUpdate } = usePrHeadUpdate(session, Boolean(analyzingState));
+  const prStatusState = usePrStatus(session, Boolean(analyzingState));
 
   useEffect(() => () => analyzeRequestRef.current?.abort(), []);
 
@@ -168,6 +172,32 @@ export function App() {
   }, [refreshEnvironment]);
 
   useEffect(() => {
+    if (!session) return;
+    if (showHome) {
+      syncBrowserUrl('/', 'replace');
+      return;
+    }
+    const targetPath = buildSessionPath(session, activeGroupId ?? undefined);
+    syncBrowserUrl(targetPath, 'replace');
+  }, [session, activeGroupId, showHome]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const route = parseRoute(window.location.pathname, window.location.search);
+      if (route.kind === 'home') {
+        setShowHome(true);
+        return;
+      }
+      setShowHome(false);
+      if (route.kind === 'pr' && route.groupId) {
+        setActiveGroupId(route.groupId);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     fetch('/api/settings')
       .then(async (res) => {
@@ -183,17 +213,23 @@ export function App() {
     fetch('/api/session')
       .then(async (res) => {
         if (!res.ok) {
-          if (active) setLoadError({ message: "세션을 불러오지 못했습니다 ({0})", status: res.status });
+          if (active) setLoadError({ message: "세션을 불러오지 못했어요 ({0})", status: res.status });
           return null;
         }
         return (await res.json()) as ReviewSession;
       })
       .then((data) => {
-        if (active && data) applySession(data);
+        if (!active || !data) return;
+        const route = parseRoute(window.location.pathname, window.location.search);
+        applySession(data);
+        if (route.kind === 'pr' && route.groupId) {
+          setActiveGroupId(route.groupId);
+        }
+        syncBrowserUrl(buildSessionPath(data, route.kind === 'pr' ? route.groupId : undefined), 'replace');
       })
       .catch((err) => {
         if (active) {
-          setLoadError({ message: err instanceof Error ? err.message : "로컬 서버 연결에 실패했습니다." });
+          setLoadError({ message: err instanceof Error ? err.message : "로컬 서버에 연결하지 못했어요." });
         }
       });
     return () => {
@@ -315,7 +351,7 @@ export function App() {
       });
       const res = await fetch(`/api/file-context?${qs.toString()}`);
       if (!res.ok) {
-        setAnalyzeError({ message: "주변 코드 컨텍스트를 불러오지 못했습니다." });
+        setAnalyzeError({ message: "주변 코드 컨텍스트를 불러오지 못했어요." });
         return;
       }
       const data = (await res.json()) as { lines: DiffLine[]; totalLines: number };
@@ -417,7 +453,7 @@ export function App() {
     refreshLatest?: boolean;
   }) => {
     if (payload.refreshLatest && (
-      comments.length > 0 || readingScrollRef.current?.querySelector('.comment-composer')
+      comments.length > 0 || readingScrollRef.current?.querySelector('[data-comment-composer], .comment-composer')
     )) {
       setRefreshBlocked(true);
       return;
@@ -488,7 +524,7 @@ export function App() {
         signal: request.signal,
       });
       if (!res.ok || !res.body) {
-        throw new Error("재분석 스트림 연결에 실패했습니다.");
+        throw new Error("재분석 스트림에 연결하지 못했어요.");
       }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -544,19 +580,19 @@ export function App() {
           } else if (evt.type === 'done' && evt.session) {
             finalSession = evt.session;
           } else if (evt.type === 'error') {
-            throw new Error(evt.error ?? "재분석에 실패했습니다.");
+            throw new Error(evt.error ?? "재분석에 실패했어요.");
           }
         }
       }
 
       if (request.signal.aborted) return;
       if (!finalSession) {
-        throw new Error("분석 결과를 받지 못했습니다.");
+        throw new Error("분석 결과를 받지 못했어요.");
       }
       applySession(finalSession);
     } catch (err) {
       if (!request.signal.aborted) {
-        const message = err instanceof Error ? err.message : "재분석에 실패했습니다.";
+        const message = err instanceof Error ? err.message : "재분석에 실패했어요.";
         setAnalyzeError({ message, target: targetLabel });
       }
     } finally {
@@ -600,7 +636,7 @@ export function App() {
     });
     const data = (await res.json()) as EnvironmentInfo & { error?: string };
     if (!res.ok) {
-      throw new Error(data.error ?? t('저장소 경로를 변경하지 못했습니다.'));
+      throw new Error(data.error ?? t('저장소 경로를 변경하지 못했어요.'));
     }
     setEnvInfo(data);
     setEnvError(null);
@@ -615,7 +651,7 @@ export function App() {
     });
     const data = (await res.json()) as AppSettings & { error?: string };
     if (!res.ok) {
-      throw new Error(data.error ?? t('설정을 저장하지 못했습니다.'));
+      throw new Error(data.error ?? t('설정을 저장하지 못했어요.'));
     }
     setSettings(data);
     if (reanalyze) {
@@ -644,13 +680,76 @@ export function App() {
     );
   }
 
-  if (!session || !activeGroup) {
+  if (!session) {
     return (
-      <div className="reading-scroll">
-        <div className="reading-inner">
-          <div className="empty-state">{t('변경 내역을 불러오는 중입니다...')}</div>
+      <div
+        className="workbench"
+        role="status"
+        aria-label={t('변경 내역을 불러오는 중입니다...')}
+      >
+        <aside className="rail" aria-hidden="true">
+          <div className="rail-list rail-skeleton">
+            <span className="skeleton-line" />
+            <span className="skeleton-line" />
+            <span className="skeleton-line" />
+          </div>
+        </aside>
+        <div className="main-pane" aria-hidden="true">
+          <header className="topbar" />
+          <div className="reading-scroll">
+            <div className="reading-inner review-skeleton">
+              <div className="review-skeleton-brief">
+                <span className="skeleton-line" />
+                <span className="skeleton-line" />
+                <span className="skeleton-line" />
+              </div>
+              <div className="review-skeleton-diff">
+                <div className="review-skeleton-file">
+                  <span className="skeleton-line" />
+                </div>
+                <div className="review-skeleton-code">
+                  <span className="skeleton-line" />
+                  <span className="skeleton-line" />
+                  <span className="skeleton-line" />
+                  <span className="skeleton-line" />
+                  <span className="skeleton-line" />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
+    );
+  }
+
+  if (showHome || !activeGroup) {
+    return (
+      <>
+        <SourceDialog
+          variant="home"
+          open
+          session={session}
+          envInfo={envInfo}
+          onClose={() => setShowHome(false)}
+          onOpenSettings={() => setSettingsDialogOpen(true)}
+          onApply={async (payload) => {
+            setShowHome(false);
+            await handleReanalyze(payload);
+          }}
+        />
+        <SettingsDialog
+          open={settingsDialogOpen}
+          session={session}
+          settings={settings}
+          envInfo={envInfo}
+          envLoading={envLoading}
+          envError={envError}
+          onRefreshEnvironment={refreshEnvironment}
+          onClose={() => setSettingsDialogOpen(false)}
+          onSave={handleSaveSettings}
+          onChangeCwd={handleChangeCwd}
+        />
+      </>
     );
   }
 
@@ -689,16 +788,43 @@ export function App() {
         g.testHunkIds.includes(comment.hunkId) ||
         g.noiseHunkIds.includes(comment.hunkId),
     );
-    if (ownerGroup) {
-      handleSelectGroup(ownerGroup.id, comment.hunkId);
+    if (!ownerGroup) return;
+
+    setActiveGroupId(ownerGroup.id);
+    setSelectedLayer('all');
+    if (ownerGroup.testHunkIds.includes(comment.hunkId)) {
+      setTestsOpen(true);
     }
+
+    const focusTarget = (attemptsLeft: number) => {
+      const commentEl = document.getElementById(`inline-comment-${comment.id}`);
+      const target = commentEl ?? document.getElementById(comment.hunkId);
+      if (commentEl) {
+        commentEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        commentEl.focus({ preventScroll: true });
+        commentEl.classList.remove('is-focused-comment');
+        void commentEl.offsetWidth;
+        commentEl.classList.add('is-focused-comment');
+        window.setTimeout(() => {
+          commentEl.classList.remove('is-focused-comment');
+        }, 1800);
+        return;
+      }
+      if (attemptsLeft > 0) {
+        requestAnimationFrame(() => focusTarget(attemptsLeft - 1));
+        return;
+      }
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+
+    requestAnimationFrame(() => focusTarget(6));
   };
 
   const isReanalyzing = analyzingState?.mode === 'reanalyze';
   const effectiveViewMode: ViewMode = isMobileViewport ? 'unified' : viewMode;
 
   return (
-    <div className="workbench">
+    <div className="grid min-h-screen grid-cols-[var(--rail-width)_minmax(0,1fr)] bg-canvas max-[960px]:grid-cols-1">
       <SidebarRail
         session={session}
         activeGroupId={isOverviewActive ? OVERVIEW_GROUP_ID : activeGroup.id}
@@ -706,12 +832,16 @@ export function App() {
         isMobileViewport={isMobileViewport}
         switchingTargetLabel={switchingTargetLabel}
         onSelectGroup={handleSelectGroup}
+        onGoHome={() => {
+          syncBrowserUrl('/', 'push');
+          setShowHome(true);
+        }}
         onCloseMobile={closeMobileRail}
         onOpenSettingsDialog={() => setSettingsDialogOpen(true)}
         onOpenPrStatusDialog={() => setPrStatusOpen(true)}
       />
 
-      <div className="main-pane" inert={isMobileViewport && mobileRailOpen}>
+      <div className="flex min-h-screen min-w-0 flex-col bg-canvas" inert={isMobileViewport && mobileRailOpen}>
         <TopBar
           session={session}
           theme={theme}
@@ -740,73 +870,95 @@ export function App() {
             onChangeEngine={() => setSettingsDialogOpen(true)}
           />
         )}
-        <main className="reading-scroll" ref={readingScrollRef}>
+        <main className="flex-1 px-8 pt-6 pb-[72px] max-[960px]:px-3 max-[960px]:pt-4 max-[960px]:pb-12" ref={readingScrollRef}>
           {analyzingState && (
             <AnalyzeProgress progress={analyzingState} onCancel={handleCancelAnalysis} />
           )}
           {isSwitching ? (
-            <div className="reading-inner review-skeleton" aria-hidden="true">
-              <div className="review-skeleton-brief">
-                <span className="skeleton-line" />
-                <span className="skeleton-line" />
-                <span className="skeleton-line" />
+            <div className="mx-auto flex max-w-reading flex-col gap-4 transition-opacity duration-150 motion-reduce:duration-[1ms]" aria-hidden="true">
+              <div className="grid gap-3 p-4">
+                <span className="block h-3.5 w-[36%] rounded-full bg-border-strong" />
+                <span className="block h-2 w-[76%] rounded-full bg-border-strong" />
+                <span className="block h-2 w-[54%] rounded-full bg-border-strong" />
               </div>
-              <div className="review-skeleton-diff">
-                <div className="review-skeleton-file">
-                  <span className="skeleton-line" />
+              <div className="rounded-lg border border-border-subtle">
+                <div className="grid gap-3 rounded-t-lg border-b border-border-subtle bg-surface p-4">
+                  <span className="block h-2 w-[30%] rounded-full bg-border-strong" />
                 </div>
-                <div className="review-skeleton-code">
-                  <span className="skeleton-line" />
-                  <span className="skeleton-line" />
-                  <span className="skeleton-line" />
-                  <span className="skeleton-line" />
-                  <span className="skeleton-line" />
+                <div className="grid gap-3 p-4">
+                  <span className="block h-2 w-[46%] rounded-full bg-border-strong" />
+                  <span className="ms-[4%] block h-2 w-[60%] rounded-full bg-border-strong" />
+                  <span className="ms-[8%] block h-2 w-[37%] rounded-full bg-border-strong" />
+                  <span className="ms-[8%] block h-2 w-[49%] rounded-full bg-border-strong" />
+                  <span className="ms-[4%] block h-2 w-[24%] rounded-full bg-border-strong" />
                 </div>
               </div>
             </div>
           ) : (
-            <div className={`reading-inner${isReanalyzing ? ' is-reanalyzing' : ''}`}>
+            <div
+              className={`mx-auto flex max-w-reading flex-col gap-4 transition-opacity duration-150 motion-reduce:duration-[1ms]${
+                isReanalyzing ? ' pointer-events-none opacity-50' : ''
+              }`}
+            >
             {prUpdate && session.meta.prUrl && (
-              <div className="pr-update-notice">
-                <span role="status">{t('새 커밋')}</span>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void handleReanalyze({
-                    source: 'pr', prRef: session.meta.prUrl, refreshLatest: true,
-                  })}
-                >
-                  {t('최신 보기')}
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => {
-                  setRefreshBlocked(false);
-                  dismissPrUpdate();
-                }}>
-                  {t('나중에')}
-                </button>
-                {refreshBlocked && (
-                  <span className="pr-update-help" role="status">{t('코멘트를 먼저 마무리해 주세요.')}</span>
-                )}
+              <div className="grid animate-[pr-update-enter_380ms_cubic-bezier(0.22,1,0.36,1)_both] grid-rows-[1fr] motion-reduce:duration-[1ms]">
+                <div className="min-h-0 overflow-hidden">
+                  <div className="sticky top-[calc(var(--topbar-height)+8px)] z-[5] flex animate-[pr-update-inner-enter_380ms_cubic-bezier(0.22,1,0.36,1)_both] flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-sm text-ink-primary motion-reduce:duration-[1ms]">
+                    <span role="status" className="me-auto min-w-0 truncate font-semibold">
+                      {t('새 커밋이 올라왔어요')}
+                      {prUpdate.latestMessage && (
+                        <span className="ml-2 font-mono text-xs text-ink-muted">
+                          {prUpdate.sha.slice(0, 7)} {prUpdate.latestMessage}
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="inline-flex h-[30px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border border-accent bg-accent px-3 text-sm font-semibold text-accent-ink transition-colors duration-120 hover:border-accent-hover hover:bg-accent-hover"
+                      onClick={() => void handleReanalyze({
+                        source: 'pr', prRef: session.meta.prUrl, refreshLatest: true,
+                      })}
+                    >
+                      {t('다시 분석')}
+                    </button>
+                    <button
+                      type="button"
+                      className="inline-flex h-[30px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent bg-transparent px-3 text-sm font-semibold text-ink-body transition-colors duration-120 hover:bg-surface hover:text-ink-primary"
+                      onClick={() => {
+                        setRefreshBlocked(false);
+                        dismissPrUpdate();
+                      }}
+                    >
+                      {t('나중에')}
+                    </button>
+                    {refreshBlocked && (
+                      <span className="basis-full text-ink-body" role="status">{t('코멘트를 먼저 마무리해 주세요.')}</span>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
             {deltaOnly && deltaHunkSet.size > 0 && (
-              <div className="delta-filter-bar" role="status">
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-success-soft px-3 py-2 text-sm text-ink-body"
+                role="status"
+              >
                 <span>
-                  {t('이전 확인 이후 새로 바뀐 블록 {0}만 보고 있습니다.', t('{0}개', deltaHunkSet.size))}
+                  {t('이전 확인 이후 새로 바뀐 블록 {0}만 보고 있어요.', t('{0}개', deltaHunkSet.size))}
                 </span>
-                <div className="inline-error-actions">
+                <div className="inline-flex shrink-0 items-center gap-3">
                   <button
                     type="button"
-                    className="rail-inline-btn muted"
+                    className="ml-auto inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline hover:underline-offset-2"
                     onClick={() => setDeltaOnly(false)}
                   >
                     {t('전체 보기')}
                   </button>
                   <button
                     type="button"
-                    className="rail-inline-btn"
+                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-accent hover:underline hover:underline-offset-2"
                     onClick={handleMarkDeltaSeen}
-                    title={t('지금 상태를 기준으로 저장해서 다음 새 커밋만 다시 표시합니다')}
+                    title={t('지금 상태를 기준으로 저장해서 다음 새 커밋만 다시 보여줘요')}
                   >
                     {t('모두 확인함')}
                   </button>
@@ -814,27 +966,38 @@ export function App() {
               </div>
             )}
             {cancelledTarget && (
-              <div className="analysis-cancelled">
+              <div className="flex items-center gap-2 text-sm text-ink-body">
                 <span role="status">{t('{0} 분석을 취소했어요.', cancelledTarget)}</span>
-                <button type="button" className="rail-inline-btn muted" onClick={() => setCancelledTarget(null)}>
+                <button
+                  type="button"
+                  className="ml-auto inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline hover:underline-offset-2"
+                  onClick={() => setCancelledTarget(null)}
+                >
                   {t('닫기')}
                 </button>
               </div>
             )}
             {analyzeError && (
-              <div className="error-banner inline-error-bar" role="alert">
+              <div
+                className="flex items-center justify-between gap-3 rounded-md bg-danger-soft p-3 text-sm text-danger"
+                role="alert"
+              >
                 <span>
                   {analyzeError.target
                     ? t('{0} 분석 실패. {1}', analyzeError.target, t(analyzeError.message))
                     : t(analyzeError.message)}
                 </span>
-                <div className="inline-error-actions">
-                  <button type="button" className="rail-inline-btn" onClick={handleRetryAnalysis}>
+                <div className="inline-flex shrink-0 items-center gap-3">
+                  <button
+                    type="button"
+                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-accent hover:underline hover:underline-offset-2"
+                    onClick={handleRetryAnalysis}
+                  >
                     {t('재시도')}
                   </button>
                   <button
                     type="button"
-                    className="rail-inline-btn muted"
+                    className="ml-auto inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline hover:underline-offset-2"
                     onClick={() => setAnalyzeError(null)}
                   >
                     {t('닫기')}
@@ -845,6 +1008,10 @@ export function App() {
             {isOverviewActive ? (
               <PrOverview
                 session={session}
+                prStatus={prStatusState.status}
+                statusLoading={prStatusState.loading}
+                onRefreshStatus={() => void prStatusState.refresh()}
+                onStatusChange={prStatusState.setStatus}
                 onStartReview={() => {
                   const first = session.groups[0];
                   if (first) handleSelectGroup(first.id);
@@ -883,10 +1050,10 @@ export function App() {
                   />
                 ))
               ) : (
-                <div className="empty-state">
+                <div className="rounded-lg border-0 bg-rail px-6 py-8 text-center text-ink-muted">
                   {deltaOnly
-                    ? t('이전 리뷰 이후 새로 변경된 노이즈 블록이 없습니다.')
-                    : t('분리된 노이즈 변경이 없습니다.')}
+                    ? t('이전 리뷰 이후 새로 바뀐 노이즈 블록이 없어요.')
+                    : t('분리된 노이즈 변경이 없어요.')}
                 </div>
               )
             ) : (
@@ -911,10 +1078,10 @@ export function App() {
                     />
                   ))
                 ) : (
-                  <div className="empty-state">
+                  <div className="rounded-lg border-0 bg-rail px-6 py-8 text-center text-ink-muted">
                     {deltaOnly
-                      ? t('이전 리뷰 이후 이 기능에서 새로 변경된 블록이 없습니다.')
-                      : t('이 계층에는 변경 블록이 없습니다. 상단에서 전체를 선택해 확인하세요.')}
+                      ? t('이전 리뷰 이후 이 기능에서 새로 바뀐 블록이 없어요.')
+                      : t('이 계층에는 변경 블록이 없어요. 상단에서 전체를 선택해 확인해 주세요.')}
                   </div>
                 )}
 
@@ -982,12 +1149,18 @@ export function App() {
         onJumpToComment={handleJumpToComment}
         onSubmitted={() => {
           persistComments(() => []);
+          void prStatusState.refresh();
         }}
       />
 
       <PrStatusDialog
         open={prStatusOpen}
         session={session}
+        status={prStatusState.status}
+        loading={prStatusState.loading}
+        statusError={prStatusState.error}
+        onRefresh={prStatusState.refresh}
+        onStatusChange={prStatusState.setStatus}
         onClose={() => setPrStatusOpen(false)}
       />
     </div>

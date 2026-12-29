@@ -12,6 +12,7 @@ import {
   TerminalIcon,
 } from '@primer/octicons-react';
 import type { AiBlockProgress, AnalyzeStageId } from '../../shared/types';
+import { Button, cn } from './ui';
 
 const STAGES = {
   fetch: { label: '변경 내역', title: '변경 내역을 불러오고 있어요', icon: FileDiffIcon },
@@ -101,49 +102,89 @@ export function AnalyzeProgress({
     : `${(receivedBytes / 1024).toFixed(1)} KB`;
 
   return (
-    <section className={`analyzing-stage is-${mode}`} aria-label={t('분석 진행')}>
-      <div className="analyzing-stage-head">
-        <span className="analyzing-stage-mark" key={title} aria-hidden="true">
+    <section
+      className={cn(
+        'mx-auto max-w-reading rounded-lg border border-border-subtle bg-surface p-4',
+        mode === 'switch' ? 'mb-5' : 'sticky top-[calc(var(--topbar-height)+8px)] z-[5] mb-4',
+      )}
+      aria-label={t('분석 진행')}
+    >
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 max-[480px]:grid-cols-[auto_minmax(0,1fr)]">
+        <span
+          className="grid h-11 w-11 place-items-center rounded-md bg-accent-soft text-accent motion-safe:animate-[analyzing-mark-in_220ms_ease-out_both]"
+          key={title}
+          aria-hidden="true"
+        >
           <Icon size={22} />
         </span>
-        <div className="analyzing-stage-copy">
-          <p className="analyzing-stage-target">{targetLabel}</p>
-          <h2 className="analyzing-stage-title">{t(title)}</h2>
+        <div className="min-w-0">
+          <p className="m-0 text-xs text-ink-muted">{targetLabel}</p>
+          <h2 className="mt-0.5 text-lg font-semibold leading-[1.4] text-ink-primary">
+            {t(title)}
+          </h2>
           <span className="sr-only" role="status">{t(announcement)}</span>
-          {stageDetail && <p className="analyzing-stage-sub">{stageDetail}</p>}
+          {stageDetail && <p className="mt-1 text-xs text-ink-muted">{stageDetail}</p>}
         </div>
-        <div className="analyzing-stage-actions">
-          <span className="analyzing-stage-time">{t('경과 {0}초', elapsed)}</span>
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+        <div className="flex items-center gap-2 max-[480px]:col-start-2 max-[480px]:justify-between">
+          <span className="whitespace-nowrap font-mono text-xs text-ink-muted">
+            {t('경과 {0}초', elapsed)}
+          </span>
+          <Button variant="ghost" onClick={onCancel}>
             {t('분석 취소')}
-          </button>
+          </Button>
         </div>
       </div>
 
       {stage === 'ai' && aiBlocks && (
-        <div className="analyzing-block-progress">
+        <div className="mt-3 grid gap-1.5 font-mono text-xs text-ink-muted">
           <span>
             {t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
               Math.floor(100 * aiBlocks.received / aiBlocks.total))}
           </span>
-          <progress aria-label={t('AI 배정 수신 블록')} max={aiBlocks.total} value={aiBlocks.received} />
+          <progress
+            aria-label={t('AI 배정 수신 블록')}
+            max={aiBlocks.total}
+            value={aiBlocks.received}
+            className="h-1 w-full appearance-none overflow-hidden rounded-full border-0 bg-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-accent [&::-moz-progress-bar]:transition-[width] [&::-moz-progress-bar]:duration-[220ms] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-accent [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-[220ms]"
+          />
         </div>
       )}
 
       {completedStages.length > 0 && (
-        <ol className="analyzing-steps" aria-label={t('분석 진행 단계')}>
-          {[...completedStages, stage].map((id) => (
-            <li key={id} className="analyzing-step" aria-current={id === stage ? 'step' : undefined}>
-              {t(STAGES[id].label)}
-            </li>
-          ))}
+        <ol
+          className="mt-3 flex list-none flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border-subtle pt-2.5"
+          aria-label={t('분석 진행 단계')}
+        >
+          {[...completedStages, stage].map((id, idx, arr) => {
+            const isLast = idx === arr.length - 1;
+            const current = id === stage;
+            return (
+              <li
+                key={id}
+                aria-current={current ? 'step' : undefined}
+                className={cn(
+                  'inline-flex items-center gap-3 text-xs',
+                  current ? 'font-semibold text-accent' : 'text-ink-muted',
+                  !isLast && 'after:h-[5px] after:w-[5px] after:rotate-[-45deg] after:border-b after:border-r after:border-current after:content-[""]',
+                )}
+              >
+                {t(STAGES[id].label)}
+              </li>
+            );
+          })}
         </ol>
       )}
 
       {(receivedBytes > 0 || logs.length > 0) && (
-        <details className="analyzing-log-wrap">
-          <summary>{t('실시간 로그')}{' '}<span>{outputSize}</span></summary>
-          <pre className="analyzing-log-box" tabIndex={0}>
+        <details className="mt-2.5 text-xs text-ink-muted">
+          <summary className="w-fit cursor-pointer py-[3px]">
+            {t('실시간 로그')}{' '}
+            <span className="ms-1 whitespace-nowrap font-mono">{outputSize}</span>
+          </summary>
+          <pre
+            className="mt-1.5 max-h-[min(180px,25vh)] w-full overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border-subtle bg-subtle px-3 py-2.5 text-left font-mono text-xs leading-[1.5] text-ink-muted"
+            tabIndex={0}
+          >
             {logs.join('\n') || t('표시할 로그가 아직 없어요.')}
           </pre>
         </details>

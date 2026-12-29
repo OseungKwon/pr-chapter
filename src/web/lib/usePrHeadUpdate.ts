@@ -7,7 +7,11 @@ export function usePrHeadUpdate(session: ReviewSession | null, analyzing: boolea
   const sessionId = session?.id;
   const headSha = session?.headSha;
   const canCheck = session?.meta.kind === 'github-pr' && Boolean(session.meta.prUrl);
-  const [remote, setRemote] = useState<{ sessionId: string; sha: string } | null>(null);
+  const [remote, setRemote] = useState<{
+    sessionId: string;
+    sha: string;
+    latestMessage?: string;
+  } | null>(null);
   const [dismissed, setDismissed] = useState<{ sessionId: string; sha: string } | null>(null);
 
   useEffect(() => {
@@ -22,8 +26,10 @@ export function usePrHeadUpdate(session: ReviewSession | null, analyzing: boolea
         const params = new URLSearchParams({ session: sessionId });
         const response = await fetch(`/api/pr/head?${params}`, { signal: request.signal });
         if (response.status !== 200) return;
-        const head = await response.json() as { headSha: string };
-        if (!request.signal.aborted) setRemote({ sessionId, sha: head.headSha });
+        const head = await response.json() as { headSha: string; latestMessage?: string };
+        if (!request.signal.aborted) {
+          setRemote({ sessionId, sha: head.headSha, latestMessage: head.latestMessage });
+        }
       } catch {
         // A failed background check leaves the open review and notification in place.
       } finally {

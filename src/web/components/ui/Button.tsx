@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes } from 'react';
+import { cn } from './cn';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'done';
 export type ButtonSize = 'sm' | 'md';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -15,19 +16,21 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   secondary:
     'bg-surface border-border text-ink-primary hover:bg-hover hover:border-border-strong disabled:border-border-subtle disabled:text-ink-faint',
   ghost:
-    'bg-transparent border-transparent text-ink-muted hover:bg-surface hover:text-ink-primary disabled:text-ink-faint',
+    'bg-transparent border-transparent text-ink-body hover:bg-surface hover:text-ink-primary disabled:text-ink-faint',
+  done:
+    'bg-success-soft border-transparent text-success hover:bg-success-soft hover:border-success disabled:text-ink-faint',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'h-[26px] px-2 text-xs gap-1.5',
-  md: 'h-[30px] px-3 text-xs gap-1.5',
+  sm: 'h-[26px] px-2 text-sm gap-1.5',
+  md: 'h-[30px] px-3 text-sm gap-1.5',
 };
 
 export function Button({
   variant = 'secondary',
   size = 'md',
   iconOnly = false,
-  className = '',
+  className,
   type = 'button',
   ...props
 }: ButtonProps) {
@@ -40,14 +43,12 @@ export function Button({
   return (
     <button
       type={type}
-      className={[
+      className={cn(
         'inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-sm border font-semibold transition-colors duration-150 ease-[var(--ease-out-expo)] disabled:cursor-not-allowed',
         VARIANT_CLASSES[variant],
         layout,
         className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      )}
       {...props}
     />
   );

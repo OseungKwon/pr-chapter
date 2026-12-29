@@ -38,19 +38,21 @@ export function AiFallbackBanner({
   if (dismissed) return null;
 
   return (
-    <section className="ai-fallback-banner" aria-label={t('AI 분석 상태')}>
-      <AlertIcon size={ICON_SIZE.md} className="ai-fallback-icon" aria-hidden="true" />
-      <div className="ai-fallback-content">
-        <div className="ai-fallback-summary" role="alert">
+    <section
+      className="sticky top-topbar z-[15] grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border-subtle bg-subtle px-[clamp(12px,2.5vw,32px)] py-2 text-ink-primary"
+      aria-label={t('AI 분석 상태')}
+    >
+      <AlertIcon size={ICON_SIZE.md} className="shrink-0 text-warn" aria-hidden="true" />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-[1_1_230px] text-sm leading-[1.4]" role="alert">
           <strong>{summarizeFallbackReason(reason, t)}</strong>
-          <p>{t('변경 내역은 규칙 기반으로 분류했어요.')}</p>
+          <p className="mt-0.5 text-xs text-ink-body">{t('변경 내역은 규칙 기반으로 분류했어요.')}</p>
         </div>
-        <div className="ai-fallback-actions">
-          <Button size="sm" variant="primary" onClick={onRetry}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Button size="sm" variant="secondary" onClick={onRetry}>
             <SyncIcon size={ICON_SIZE.xs} aria-hidden="true" />
             {t('재시도')}
           </Button>
-          <Button size="sm" onClick={onChangeEngine}>{t('엔진 변경')}</Button>
           <Button
             size="sm"
             variant="ghost"
@@ -61,9 +63,18 @@ export function AiFallbackBanner({
             {detailsOpen ? t('오류 상세 접기') : t('오류 상세')}
           </Button>
         </div>
-        <pre id={detailsId} className="ai-fallback-detail" hidden={!detailsOpen}>
-          {reason}
-        </pre>
+        <div
+          id={detailsId}
+          hidden={!detailsOpen}
+          className="m-0 max-h-[26vh] min-w-0 basis-full overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border bg-canvas p-2 font-mono text-xs leading-[1.45] text-ink-body [overflow-wrap:anywhere]"
+        >
+          <pre className="m-0 whitespace-pre-wrap break-words font-mono text-xs">{reason}</pre>
+          <div className="mt-2 flex justify-end">
+            <Button size="sm" variant="secondary" onClick={onChangeEngine}>
+              {t('엔진 변경')}
+            </Button>
+          </div>
+        </div>
       </div>
       <Button size="sm" variant="ghost" iconOnly aria-label={t('경고 닫기')} onClick={() => setDismissed(true)}>
         <XIcon size={ICON_SIZE.sm} aria-hidden="true" />

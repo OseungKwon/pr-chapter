@@ -25,17 +25,22 @@ import { readFileContextLines } from './fileContext.js';
 import { submitPrReview } from './reviewSubmitter.js';
 import { clearMergedPrCache, pruneAnalysisCache, writeSeenSnapshot } from './cacheStore.js';
 import {
+  fetchPrMetaOptions,
   fetchPrStatus,
   fetchPrThreads,
   listOpenPrs,
   mergePr,
   replyToPrThread,
+  searchMyPrs,
   setPrThreadResolved,
+  updatePrMeta,
 } from './githubActions.js';
-import type { MergeMethod as _UnusedMergeMethod } from '../shared/types.js';
+import type { MergeMethod as _UnusedMergeMethod, PrListItem } from '../shared/types.js';
 
 const execFileAsync = promisify(execFile);
 const modelsCache = new Map<string, { fetchedAt: number; models: Array<{ value: string; label: string }> }>();
+const PR_LIST_CACHE_TTL_MS = 20_000;
+const prListCache = new Map<string, { fetchedAt: number; prs: PrListItem[] }>();
 
 async function fetchEngineModels(engine: string, cwd: string): Promise<Array<{ value: string; label: string }>> {
   const cached = modelsCache.get(engine);
@@ -278,15 +283,24 @@ export async function startViewerServer(
       }
       try {
         const { stdout } = await execGh(
-          ['pr', 'view', session.meta.prUrl, '--json', 'headRefOid', '--jq', '.headRefOid'],
+          ['pr', 'view', session.meta.prUrl, '--json', 'headRefOid,commits'],
           { cwd: session.repoRoot ?? activeCwd, timeout: 8_000 },
         );
-        const headSha = stdout.trim();
+        const parsed = JSON.parse(stdout) as {
+          headRefOid?: string;
+          commits?: Array<{ oid?: string; messageHeadline?: string }>;
+        };
+        const headSha = parsed.headRefOid?.trim() ?? '';
         if (currentSession !== session || !/^[a-f\d]{40,64}$/i.test(headSha)) {
           res.writeHead(204).end();
           return;
         }
-        sendJson(res, 200, { headSha });
+        const latest = parsed.commits?.[parsed.commits.length - 1];
+        const message = latest?.messageHeadline?.trim() || undefined;
+        sendJson(res, 200, {
+          headSha,
+          latestMessage: message,
+        });
       } catch {
         res.writeHead(503).end();
       }
@@ -304,7 +318,7 @@ export async function startViewerServer(
         const body = await readJsonBody(req);
         const rawPath = typeof body.cwd === 'string' ? body.cwd.trim() : '';
         if (!rawPath) {
-          sendJson(res, 400, { error: '저장소 경로를 입력하세요.' });
+          sendJson(res, 400, { error: '저장소 경로를 입력해 주세요.' });
           return;
         }
         const expanded = rawPath.startsWith('~/')
@@ -323,7 +337,7 @@ export async function startViewerServer(
         sendJson(res, 200, info);
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : '저장소 경로를 변경하지 못했습니다.',
+          error: err instanceof Error ? err.message : '저장소 경로를 변경하지 못했어요.',
         });
       }
       return;
@@ -337,7 +351,7 @@ export async function startViewerServer(
       } catch (err) {
         sendJson(res, 400, {
           models: [],
-          error: err instanceof Error ? err.message : '모델 목록을 불러오지 못했습니다.',
+          error: err instanceof Error ? err.message : '모델 목록을 불러오지 못했어요.',
         });
       }
       return;
@@ -357,7 +371,7 @@ export async function startViewerServer(
         sendJson(res, 200, saved);
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : '설정을 저장하지 못했습니다.',
+          error: err instanceof Error ? err.message : '설정을 저장하지 못했어요.',
         });
       }
       return;
@@ -369,7 +383,7 @@ export async function startViewerServer(
         const start = Number.parseInt(reqUrl.searchParams.get('start') ?? '1', 10);
         const end = Number.parseInt(reqUrl.searchParams.get('end') ?? '20', 10);
         if (!filePath) {
-          sendJson(res, 400, { error: 'path 파라미터가 필요합니다.' });
+          sendJson(res, 400, { error: 'path 파라미터가 필요해요.' });
           return;
         }
         const result = await readFileContextLines({
@@ -382,7 +396,7 @@ export async function startViewerServer(
         sendJson(res, 200, result);
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : '주변 코드를 불러오지 못했습니다.',
+          error: err instanceof Error ? err.message : '주변 코드를 불러오지 못했어요.',
         });
       }
       return;
@@ -410,7 +424,7 @@ export async function startViewerServer(
         sendJson(res, 200, currentSession);
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : '기준점 저장에 실패했습니다.',
+          error: err instanceof Error ? err.message : '기준점 저장에 실패했어요.',
         });
       }
       return;
@@ -418,16 +432,34 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/prs' && req.method === 'GET') {
       try {
+        const rawFilter = reqUrl.searchParams.get('filter');
         const filter =
-          reqUrl.searchParams.get('filter') === 'review-requested' ? 'review-requested' : 'all';
-        const prs = await listOpenPrs(activeCwd, filter);
+          rawFilter === 'review-requested' ||
+          rawFilter === 'global-review-requested' ||
+          rawFilter === 'authored'
+            ? rawFilter
+            : 'all';
+        const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
+        const cacheKey = `${activeCwd}|${filter}`;
+        const cached = prListCache.get(cacheKey);
+        if (!forceRefresh && cached && Date.now() - cached.fetchedAt < PR_LIST_CACHE_TTL_MS) {
+          sendJson(res, 200, { prs: cached.prs });
+          return;
+        }
+        const prs =
+          filter === 'global-review-requested'
+            ? await searchMyPrs(activeCwd, 'review-requested')
+            : filter === 'authored'
+              ? await searchMyPrs(activeCwd, 'authored')
+              : await listOpenPrs(activeCwd, filter);
+        prListCache.set(cacheKey, { fetchedAt: Date.now(), prs });
         sendJson(res, 200, { prs });
       } catch (err) {
         sendJson(res, 400, {
           error:
             err instanceof Error
               ? err.message
-              : 'gh CLI로 PR 목록을 불러오지 못했습니다. gh auth login 상태를 확인하세요.',
+              : 'gh CLI로 PR 목록을 불러오지 못했어요. gh auth login 상태를 확인해 주세요.',
         });
       }
       return;
@@ -439,7 +471,7 @@ export async function startViewerServer(
         sendJson(res, 200, { threads });
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : '기존 리뷰 스레드를 불러오지 못했습니다.',
+          error: err instanceof Error ? err.message : '기존 리뷰 스레드를 불러오지 못했어요.',
         });
       }
       return;
@@ -451,7 +483,7 @@ export async function startViewerServer(
         const threadId = typeof body.threadId === 'string' ? body.threadId : '';
         const text = typeof body.body === 'string' ? body.body.trim() : '';
         if (!threadId || !text) {
-          sendJson(res, 400, { error: 'threadId와 답글 내용이 필요합니다.' });
+          sendJson(res, 400, { error: 'threadId와 답글 내용이 필요해요.' });
           return;
         }
         await replyToPrThread(threadId, text, options.cwd);
@@ -459,7 +491,7 @@ export async function startViewerServer(
         sendJson(res, 200, { threads });
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : '답글 등록에 실패했습니다.',
+          error: err instanceof Error ? err.message : '답글 등록에 실패했어요.',
         });
       }
       return;
@@ -471,7 +503,7 @@ export async function startViewerServer(
         const threadId = typeof body.threadId === 'string' ? body.threadId : '';
         const resolved = Boolean(body.resolved);
         if (!threadId) {
-          sendJson(res, 400, { error: 'threadId가 필요합니다.' });
+          sendJson(res, 400, { error: 'threadId가 필요해요.' });
           return;
         }
         await setPrThreadResolved(threadId, resolved, options.cwd);
@@ -479,7 +511,46 @@ export async function startViewerServer(
         sendJson(res, 200, { threads });
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : '스레드 상태 변경에 실패했습니다.',
+          error: err instanceof Error ? err.message : '스레드 상태 변경에 실패했어요.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/pr/meta-options' && req.method === 'GET') {
+      try {
+        const options = await fetchPrMetaOptions(currentSession, currentSessionCwd);
+        sendJson(res, 200, options);
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : '후보 목록을 불러오지 못했어요.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/pr/meta' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const kind = body.kind;
+        if (kind !== 'reviewer' && kind !== 'label' && kind !== 'assignee') {
+          sendJson(res, 400, { error: '유효하지 않은 메타 항목이에요.' });
+          return;
+        }
+        const add = Array.isArray(body.add)
+          ? body.add.filter((v): v is string => typeof v === 'string')
+          : [];
+        const remove = Array.isArray(body.remove)
+          ? body.remove.filter((v): v is string => typeof v === 'string')
+          : [];
+        const session = currentSession;
+        const cwd = currentSessionCwd;
+        await updatePrMeta(session, kind, add, remove, cwd);
+        const status = await readPrStatus(session, cwd).catch(() => undefined);
+        sendJson(res, 200, { ok: true, status });
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : 'PR 정보를 수정하지 못했어요.',
         });
       }
       return;
@@ -491,7 +562,7 @@ export async function startViewerServer(
         sendJson(res, 200, status);
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : 'PR 상태와 체크 정보를 불러오지 못했습니다.',
+          error: err instanceof Error ? err.message : 'PR 상태와 체크 정보를 불러오지 못했어요.',
         });
       }
       return;
@@ -519,7 +590,7 @@ export async function startViewerServer(
         sendJson(res, 200, { ok: true, output: result.output, status });
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : 'PR 머지에 실패했습니다.',
+          error: err instanceof Error ? err.message : 'PR 머지에 실패했어요.',
         });
       }
       return;
@@ -540,7 +611,7 @@ export async function startViewerServer(
         sendJson(res, 200, result);
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : '리뷰 제출에 실패했습니다.',
+          error: err instanceof Error ? err.message : '리뷰 제출에 실패했어요.',
         });
       }
       return;
@@ -587,7 +658,7 @@ export async function startViewerServer(
       if (source === 'pr') {
         const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';
         if (!prRef) {
-          throw new Error('PR 번호 또는 URL을 입력하거나 목록에서 선택하세요.');
+          throw new Error('PR 번호 또는 URL을 입력하거나 목록에서 선택해 주세요.');
         }
         onProgress?.({ stage: 'fetch', label: 'PR {0} diff 불러오는 중', labelValues: [prRef] });
         const loaded = await loadGithubPrDiff(prRef, cwd, signal);
@@ -612,7 +683,7 @@ export async function startViewerServer(
         const hunks = parseUnifiedDiff(loaded.rawDiff);
         if (hunks.length === 0) {
           throw new Error(
-            '비교할 로컬 git 변경 내역이 없습니다. 기준 브랜치를 지정하거나 GitHub PR을 선택하세요.',
+            '비교할 로컬 git 변경 내역이 없어요. 기준 브랜치를 지정하거나 GitHub PR을 선택해 주세요.',
           );
         }
         return buildReviewSession({
@@ -671,7 +742,7 @@ export async function startViewerServer(
       } catch (err) {
         sendEvent({
           type: 'error',
-          error: err instanceof Error ? err.message : '변경 내역을 불러오지 못했습니다.',
+          error: err instanceof Error ? err.message : '변경 내역을 불러오지 못했어요.',
         });
       } finally {
         res.off('close', abortAnalysis);
@@ -687,7 +758,7 @@ export async function startViewerServer(
         sendJson(res, 200, session);
       } catch (err) {
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : '변경 내역을 불러오지 못했습니다.',
+          error: err instanceof Error ? err.message : '변경 내역을 불러오지 못했어요.',
         });
       }
       return;

@@ -176,6 +176,12 @@ export interface SubmitReviewResponse {
   submittedCount: number;
 }
 
+export type PrListFilter =
+  | 'review-requested'
+  | 'global-review-requested'
+  | 'authored'
+  | 'all';
+
 export interface PrListItem {
   number: number;
   title: string;
@@ -185,6 +191,12 @@ export interface PrListItem {
   updatedAt: string;
   reviewDecision?: string;
   isDraft: boolean;
+  repoFullName?: string;
+  url?: string;
+  additions?: number;
+  deletions?: number;
+  approvedCount?: number;
+  reviewerCount?: number;
 }
 
 export interface PrThreadComment {
@@ -211,12 +223,41 @@ export interface PrCheckItem {
   detailsUrl?: string;
 }
 
+export type PrReviewerState =
+  | 'APPROVED'
+  | 'CHANGES_REQUESTED'
+  | 'COMMENTED'
+  | 'DISMISSED'
+  | 'PENDING';
+
+export interface PrReviewerInfo {
+  login: string;
+  state: PrReviewerState;
+  isTeam?: boolean;
+}
+
+export interface PrLabelInfo {
+  name: string;
+  color: string;
+  description?: string;
+}
+
+export interface PrMetaOptions {
+  collaborators: string[];
+  labels: PrLabelInfo[];
+}
+
+export type PrMetaKind = 'reviewer' | 'label' | 'assignee';
+
 export interface PrStatusInfo {
   body: string;
   state: string;
   mergeable: string;
   reviewDecision?: string;
   checks: PrCheckItem[];
+  reviewers?: PrReviewerInfo[];
+  labels?: PrLabelInfo[];
+  assignees?: string[];
 }
 
 export type MergeMethod = 'merge' | 'squash' | 'rebase';

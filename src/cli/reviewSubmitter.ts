@@ -105,7 +105,7 @@ export async function submitPrReview(
 
   const repoInfo = await resolveOwnerRepo(cwd, session.meta.prUrl);
   if (!repoInfo) {
-    throw new Error('GitHub 저장소 정보(owner/repo)를 확인할 수 없습니다.');
+    throw new Error('GitHub 저장소 정보(owner/repo)를 확인할 수 없어요.');
   }
 
   const payload: Record<string, unknown> = {

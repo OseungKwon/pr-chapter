@@ -36,7 +36,7 @@ export async function readFileContextLines(params: {
   // Guard against path traversal outside repository root
   const normalizedRel = path.posix.normalize(filePath.replace(/\\/g, '/'));
   if (normalizedRel.startsWith('..') || path.isAbsolute(normalizedRel)) {
-    throw new Error('저장소 외부 파일 경로는 조회할 수 없습니다.');
+    throw new Error('저장소 외부 파일 경로는 조회할 수 없어요.');
   }
   const absPath = path.resolve(repoRoot, normalizedRel);
   if (!absPath.startsWith(repoRoot + path.sep)) {

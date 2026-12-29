@@ -1,6 +1,6 @@
 import { useLanguage } from '../lib/i18n';
 import { ChevronRightIcon } from '@primer/octicons-react';
-import { ICON_SIZE } from './ui';
+import { cn, ICON_SIZE } from './ui';
 import type {
   CommentSide,
   DiffHunk,
@@ -60,28 +60,40 @@ export function CollapsibleDrawer({
   const deletions = hunks.reduce((sum, h) => sum + h.deletions, 0);
 
   return (
-    <section className="drawer" id={id}>
+    <section
+      className="overflow-hidden rounded-lg border border-border-subtle bg-rail"
+      id={id}
+    >
       <button
         type="button"
-        className="drawer-trigger"
+        className="flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-4 py-3 text-left text-md font-medium text-ink-body transition-colors duration-120 hover:bg-elevated hover:text-ink-primary"
         aria-expanded={open}
         onClick={onToggle}
       >
-        <span className="drawer-trigger-left">
+        <span className="flex items-center gap-2">
           <ChevronRightIcon
             size={ICON_SIZE.sm}
-            className={`drawer-chevron${open ? ' open' : ''}`}
+            className={cn(
+              'shrink-0 transition-transform duration-[220ms] ease-[var(--ease-out-expo)] motion-reduce:duration-[1ms]',
+              open && 'rotate-90',
+            )}
           />
           <span>{title}</span>
         </span>
-        <span className="drawer-trigger-right">
+        <span className="font-mono text-xs text-ink-muted">
           +{additions} -{deletions} · {open ? t('접기') : t('펼치기 (t)')}
         </span>
       </button>
 
-      <div className={`drawer-panel${open ? ' open' : ''}`} aria-hidden={!open}>
-        <div className="drawer-panel-inner">
-          <div className="drawer-body">
+      <div
+        className={cn(
+          'grid transition-[grid-template-rows,opacity] duration-[260ms] ease-[var(--ease-out-expo)] motion-reduce:duration-[1ms]',
+          open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+        )}
+        aria-hidden={!open}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="flex flex-col gap-4 border-t border-border-subtle bg-canvas p-4">
             {hunks.map((h) => (
               <HunkCard
                 key={h.id}

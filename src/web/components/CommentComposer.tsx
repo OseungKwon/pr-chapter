@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CommentDiscussionIcon } from '@primer/octicons-react';
 import type { CommentSide } from '../../shared/types';
 import { MarkdownBody } from './MarkdownBody';
+import { Button, cn } from './ui';
 
 interface CommentComposerProps {
   filePath: string;
@@ -46,21 +47,33 @@ export function CommentComposer({
   };
 
   return (
-    <div className="comment-composer">
-      <div className="comment-composer-top">
-        <div className="comment-composer-meta">
+    <div
+      data-comment-composer
+      className="flex flex-col gap-2 rounded-md border border-accent-border bg-rail p-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1.5 font-mono text-xs text-ink-muted">
           <CommentDiscussionIcon size={13} />
           <span>
             {filePath}:{rangeLabel} · {sideLabel}
           </span>
         </div>
 
-        <div className="composer-tabs" role="tablist" aria-label={t('코멘트 편집 모드')}>
+        <div
+          className="inline-flex gap-0.5 rounded-sm border border-border bg-subtle p-0.5"
+          role="tablist"
+          aria-label={t('코멘트 편집 모드')}
+        >
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'write'}
-            className={`composer-tab${tab === 'write' ? ' active' : ''}`}
+            className={cn(
+              'cursor-pointer rounded-[4px] border-0 px-[9px] py-[3px] text-xs',
+              tab === 'write'
+                ? 'bg-surface font-semibold text-ink-primary'
+                : 'bg-transparent font-medium text-ink-muted',
+            )}
             onClick={() => setTab('write')}
           >
             {t('작성')}
@@ -69,7 +82,12 @@ export function CommentComposer({
             type="button"
             role="tab"
             aria-selected={tab === 'preview'}
-            className={`composer-tab${tab === 'preview' ? ' active' : ''}`}
+            className={cn(
+              'cursor-pointer rounded-[4px] border-0 px-[9px] py-[3px] text-xs',
+              tab === 'preview'
+                ? 'bg-surface font-semibold text-ink-primary'
+                : 'bg-transparent font-medium text-ink-muted',
+            )}
             onClick={() => setTab('preview')}
           >
             {t('미리보기')}
@@ -80,7 +98,7 @@ export function CommentComposer({
       {tab === 'write' ? (
         <textarea
           ref={textareaRef}
-          className="comment-textarea"
+          className="w-full resize-none rounded-sm border border-border bg-canvas px-3 py-2.5 text-md leading-[1.55] text-ink-primary transition-colors duration-120 placeholder:text-ink-faint focus:border-accent focus:outline-none"
           aria-label={t('코멘트 내용')}
           rows={4}
           placeholder={t('Markdown 지원: ```ts 코드 블록, 표, 체크리스트, ![설명](URL) (Cmd+Enter 저장, Esc 취소)')}
@@ -97,27 +115,22 @@ export function CommentComposer({
           }}
         />
       ) : (
-        <div className="composer-preview">
+        <div className="min-h-[92px] rounded-sm border border-border bg-canvas px-3 py-2">
           {body.trim() ? (
             <MarkdownBody content={body} />
           ) : (
-            <span className="composer-preview-empty">{t('미리 볼 내용이 없습니다.')}</span>
+            <span className="text-sm text-ink-faint">{t('미리 볼 내용이 없어요.')}</span>
           )}
         </div>
       )}
 
-      <div className="comment-composer-actions">
-        <button type="button" className="btn" onClick={onCancel}>
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onCancel}>
           {t('취소')}
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={!body.trim()}
-          onClick={submit}
-        >
+        </Button>
+        <Button variant="primary" disabled={!body.trim()} onClick={submit}>
           {initialBody ? t('수정 저장') : t('코멘트 추가')}
-        </button>
+        </Button>
       </div>
     </div>
   );

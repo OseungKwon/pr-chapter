@@ -13,7 +13,7 @@ import {
   UnfoldIcon,
   CommentIcon,
 } from '@primer/octicons-react';
-import { ICON_SIZE } from './ui';
+import { cn, ICON_SIZE } from './ui';
 import type {
   CommentSide,
   DiffHunk,
@@ -62,6 +62,18 @@ const LAYER_LABEL: Record<HunkLayer, string> = {
   test: '테스트',
   noise: '노이즈',
 };
+
+const LAYER_TEXT_CLASS: Partial<Record<HunkLayer, string>> = {
+  types: 'text-warn',
+  logic: 'text-accent',
+  test: 'text-success',
+};
+
+const ICON_BTN_CLASS =
+  'inline-flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent text-ink-muted transition-colors duration-120 hover:bg-hover hover:text-ink-primary max-[960px]:h-8 max-[960px]:w-8';
+
+const CONTEXT_EXPAND_BTN_CLASS =
+  'inline-flex h-[30px] w-full cursor-pointer items-center justify-center gap-1.5 border-x-0 border-y border-border-subtle bg-canvas px-3 font-mono text-xs text-ink-muted transition-colors duration-150 ease-[var(--ease-out-expo)] hover:not-disabled:bg-accent-soft hover:not-disabled:text-accent disabled:bg-subtle disabled:text-accent motion-reduce:duration-[1ms]';
 
 interface CommentRange {
   side: CommentSide;
@@ -269,9 +281,12 @@ export function HunkCard({
   const renderExistingComments = (items: ExistingPrComment[]) => {
     if (items.length === 0) return null;
     return items.map((c) => (
-      <div key={c.id} className="existing-comment-card">
-        <div className="inline-comment-head">
-          <span className="existing-comment-author">
+      <div
+        key={c.id}
+        className="rounded-md border border-border-subtle bg-rail px-3 py-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-[5px] font-mono text-xs font-semibold text-accent">
             <CommentIcon size={12} />@{c.author}
           </span>
           {c.url && (
@@ -279,7 +294,7 @@ export function HunkCard({
               href={c.url}
               target="_blank"
               rel="noreferrer"
-              className="existing-comment-link"
+              className="inline-flex items-center gap-1 text-xs text-ink-muted no-underline hover:text-ink-primary"
               title={t('GitHub에서 보기')}
             >
               GitHub <LinkExternalIcon size={11} />
@@ -313,15 +328,20 @@ export function HunkCard({
           onCancel={() => setEditingCommentId(null)}
         />
       ) : (
-        <div key={c.id} className="inline-comment-card">
-          <div className="inline-comment-head">
-            <span className="inline-comment-meta">
+        <div
+          key={c.id}
+          id={`inline-comment-${c.id}`}
+          tabIndex={-1}
+          className="inline-comment-card rounded-md border border-border bg-rail p-3 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-border"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs text-ink-muted">
               {c.side === 'LEFT' ? t('변경 전') : t('변경 후')} {lineLabel}
             </span>
-            <div className="inline-comment-actions">
+            <div className="inline-flex gap-0.5">
               <button
                 type="button"
-                className="icon-btn"
+                className={ICON_BTN_CLASS}
                 aria-label={t('코멘트 수정')}
                 onClick={() => setEditingCommentId(c.id)}
               >
@@ -329,7 +349,7 @@ export function HunkCard({
               </button>
               <button
                 type="button"
-                className="icon-btn"
+                className={ICON_BTN_CLASS}
                 aria-label={t('코멘트 삭제')}
                 onClick={() => onDeleteComment(c.id)}
               >
@@ -356,34 +376,51 @@ export function HunkCard({
   return (
     <article
       ref={cardRef}
-      className={`hunk-card${dragSelection ? ' selecting-lines' : ''}`}
+      className={cn(
+        'group/card overflow-visible rounded-lg border border-border-subtle bg-elevated',
+        dragSelection && 'selecting-lines select-none',
+      )}
       id={hunk.id}
     >
-      <header className="hunk-header">
-        <div className="hunk-file-info">
-          <span className="hunk-path" title={hunk.filePath}>
+      <header className="flex min-h-10 items-center justify-between gap-3 rounded-t-lg border-b border-border-subtle bg-surface px-4 max-[960px]:min-h-0 max-[960px]:flex-wrap max-[960px]:gap-2 max-[960px]:px-3 max-[960px]:py-2">
+        <div className="flex min-w-0 items-center gap-2 font-mono text-sm max-[960px]:flex-auto">
+          <span
+            className="overflow-hidden text-ellipsis whitespace-nowrap font-semibold text-ink-primary"
+            title={hunk.filePath}
+          >
             {hunk.filePath}
           </span>
-          <span className="hunk-range">{hunk.header}</span>
+          <span className="shrink-0 text-xs text-ink-muted max-[960px]:hidden">
+            {hunk.header}
+          </span>
         </div>
 
-        <div className="hunk-right">
-          <span className={`layer-text layer-text-${hunk.layer}`}>
+        <div className="flex shrink-0 items-center gap-2 max-[960px]:w-full max-[960px]:flex-wrap max-[960px]:justify-start max-[960px]:gap-x-2 max-[960px]:gap-y-1">
+          <span
+            className={cn(
+              'whitespace-nowrap font-mono text-xs font-medium text-ink-muted',
+              LAYER_TEXT_CLASS[hunk.layer],
+            )}
+          >
             {t(hunk.isNoise && hunk.noiseReason ? hunk.noiseReason : LAYER_LABEL[hunk.layer])}
           </span>
-          <span className="hunk-delta">
-            <span className="stat-add">+{hunk.additions}</span>
-            <span className="stat-del">-{hunk.deletions}</span>
+          <span className="inline-flex gap-1.5 font-mono text-xs">
+            <span className="text-success">+{hunk.additions}</span>
+            <span className="text-danger">-{hunk.deletions}</span>
           </span>
           {isDeltaChanged && (
-            <span className="delta-inline">
-              <span className="delta-dot" aria-hidden="true" />{t('새 변경')}
+            <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-xs font-medium text-success">
+              <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+              {t('새 변경')}
             </span>
           )}
           {hunk.externalCallers && hunk.externalCallers.length > 0 && (
             <button
               type="button"
-              className={`blast-inline-btn${callersOpen ? ' active' : ''}`}
+              className={cn(
+                'inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-sm border-0 bg-transparent px-1.5 py-0.5 font-mono text-xs text-ink-muted transition-colors duration-120 hover:bg-accent-soft hover:text-accent',
+                callersOpen && 'bg-accent-soft text-accent',
+              )}
               aria-expanded={callersOpen}
               onClick={() => setCallersOpen((v) => !v)}
               title={t('PR에 포함되지 않은 저장소 내 외부 호출부 보기')}
@@ -392,11 +429,11 @@ export function HunkCard({
               <span>{t('외부 호출부 {0}', hunk.externalCallers.length)}</span>
             </button>
           )}
-          <span className="hunk-actions">
+          <span className="inline-flex items-center gap-0.5 opacity-[0.72] transition-opacity duration-120 group-hover/card:opacity-100 group-focus-within/card:opacity-100 max-[960px]:ms-auto max-[960px]:opacity-100">
             {editorHref && (
               <a
                 href={editorHref}
-                className="icon-btn"
+                className={ICON_BTN_CLASS}
                 title={t('VS Code에서 바로 열기')}
                 aria-label={t('VS Code에서 바로 열기')}
               >
@@ -405,7 +442,7 @@ export function HunkCard({
             )}
             <button
               type="button"
-              className="icon-btn"
+              className={ICON_BTN_CLASS}
               onClick={handleCopyPath}
               title={t('파일 경로와 줄 번호 복사')}
               aria-label={t('파일 경로와 줄 번호 복사')}
@@ -417,30 +454,41 @@ export function HunkCard({
       </header>
 
       {callersOpen && hunk.externalCallers && hunk.externalCallers.length > 0 && (
-        <div className="blast-panel" aria-label={t('PR 밖 외부 호출부')}>
-          <div className="blast-panel-head">
+        <div
+          className="flex animate-[panel-enter_200ms_cubic-bezier(0.16,1,0.3,1)] flex-col gap-2 border-b border-border bg-subtle px-4 py-3 motion-reduce:duration-[1ms]"
+          aria-label={t('PR 밖 외부 호출부')}
+        >
+          <div className="text-xs font-semibold text-ink-muted">
             {t('PR에 포함되지 않은 외부 참조 ({0}곳)', hunk.externalCallers.length)}
           </div>
-          <ul className="blast-list">
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {hunk.externalCallers.map((ref, idx) => {
               const refHref = repoRoot
                 ? `vscode://file/${repoRoot.replace(/\/+$/, '')}/${ref.filePath}:${ref.line}`
                 : null;
               return (
-                <li key={`${ref.filePath}:${ref.line}:${idx}`} className="blast-item">
-                  <div className="blast-item-top">
-                    <span className="blast-loc">
+                <li
+                  key={`${ref.filePath}:${ref.line}:${idx}`}
+                  className="flex flex-col gap-1 rounded-sm border border-border-subtle bg-elevated px-3 py-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 font-mono text-xs text-ink-primary">
                       <code>{ref.filePath}:{ref.line}</code>
-                      <span className="blast-sym">{ref.symbol}</span>
+                      <span className="rounded-sm bg-accent-soft px-1.5 py-px text-accent">
+                        {ref.symbol}
+                      </span>
                     </span>
                     {refHref && (
-                      <a href={refHref} className="blast-open-link">
-                        {t('열기')}{' '}<LinkExternalIcon size={11} />
+                      <a
+                        href={refHref}
+                        className="inline-flex items-center gap-1 text-xs text-ink-muted no-underline hover:text-accent"
+                      >
+                        {t('열기')} <LinkExternalIcon size={11} />
                       </a>
                     )}
                   </div>
                   <div
-                    className="blast-code"
+                    className="overflow-x-auto whitespace-pre font-mono text-sm text-syn-plain"
                     dangerouslySetInnerHTML={{
                       __html: highlightLine(ref.preview, hunk.language),
                     }}
@@ -453,19 +501,26 @@ export function HunkCard({
       )}
 
       {(hunk.movedFrom || (hunk.renameSummary && hunk.renameSummary.length > 0)) && (
-        <div className="structural-note">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle bg-subtle px-4 py-2 text-sm text-ink-muted">
           {hunk.movedFrom && (
             <span>
-              {t('이동 원본:')}{' '}<code>{hunk.movedFrom.filePath}:{hunk.movedFrom.oldStart}</code>{' '}{t('(유사도 {0}%)', hunk.movedFrom.similarity)}
+              {t('이동 원본:')}{' '}
+              <code className="font-mono text-xs text-ink-primary">
+                {hunk.movedFrom.filePath}:{hunk.movedFrom.oldStart}
+              </code>{' '}
+              {t('(유사도 {0}%)', hunk.movedFrom.similarity)}
             </span>
           )}
           {hunk.renameSummary && hunk.renameSummary.length > 0 && (
-            <span className="rename-chips">
+            <span className="inline-flex flex-wrap gap-1.5">
               {hunk.renameSummary.map((r, i) => (
-                <span key={i} className="rename-chip">
-                  <code>{r.from}</code>
+                <span
+                  key={i}
+                  className="inline-flex items-center gap-1 rounded-sm bg-surface px-[7px] py-0.5"
+                >
+                  <code className="font-mono text-xs text-ink-primary">{r.from}</code>
                   <ArrowRightIcon size={11} />
-                  <code>{r.to}</code>
+                  <code className="font-mono text-xs text-ink-primary">{r.to}</code>
                 </span>
               ))}
             </span>
@@ -476,14 +531,14 @@ export function HunkCard({
       {hunk.canExpandContext && firstLineNo > 1 && (
         <button
           type="button"
-          className="context-expand-btn"
+          className={CONTEXT_EXPAND_BTN_CLASS}
           disabled={expanding !== null}
           aria-busy={expanding === 'up'}
           onClick={() => handleExpand('up')}
         >
-          <span className="context-expand-label">
+          <span className="inline-flex items-center gap-1.5 transition-opacity duration-150">
             {expanding === 'up' ? (
-              <SyncIcon size={ICON_SIZE.xs} className="spin" />
+              <SyncIcon size={ICON_SIZE.xs} className="animate-[pr-chapter-spin_0.9s_linear_infinite]" />
             ) : (
               <UnfoldIcon size={ICON_SIZE.xs} />
             )}
@@ -493,14 +548,17 @@ export function HunkCard({
       )}
 
       {hasHorizontalOverflow && (
-        <div className="diff-overflow-hint" aria-hidden="true">
+        <div
+          className="flex items-center gap-1.5 border-b border-border-subtle bg-elevated px-3 py-1 text-xs text-ink-muted"
+          aria-hidden="true"
+        >
           <ArrowRightIcon size={ICON_SIZE.xs} />
           {t('가로로 스크롤해 코드 더 보기')}
         </div>
       )}
       <div
         ref={diffScrollRef}
-        className="diff-scroll"
+        className="overflow-x-auto rounded-b-lg focus-visible:outline-offset-[-2px]"
         tabIndex={hasHorizontalOverflow ? 0 : undefined}
         role={hasHorizontalOverflow ? 'region' : undefined}
         aria-label={hasHorizontalOverflow ? t('{0} 변경 코드, 가로 스크롤 가능', hunk.filePath) : undefined}
@@ -653,7 +711,10 @@ export function HunkCard({
                         <span className="diff-code-wrap">
                           <span dangerouslySetInnerHTML={{ __html: highlighted }} />
                           {showGhostNote && activeHint && (
-                            <span className="inline-ghost-note" role="status">
+                            <span
+                              className="pointer-events-none absolute left-[calc(100%+24px)] top-1/2 -translate-y-1/2 select-none whitespace-nowrap font-sans text-sm italic leading-[1.2] text-syn-comment"
+                              role="status"
+                            >
                               // {activeHint.note}
                             </span>
                           )}
@@ -904,14 +965,14 @@ export function HunkCard({
       {hunk.canExpandContext && (
         <button
           type="button"
-          className="context-expand-btn"
+          className={CONTEXT_EXPAND_BTN_CLASS}
           disabled={expanding !== null}
           aria-busy={expanding === 'down'}
           onClick={() => handleExpand('down')}
         >
-          <span className="context-expand-label">
+          <span className="inline-flex items-center gap-1.5 transition-opacity duration-150">
             {expanding === 'down' ? (
-              <SyncIcon size={ICON_SIZE.xs} className="spin" />
+              <SyncIcon size={ICON_SIZE.xs} className="animate-[pr-chapter-spin_0.9s_linear_infinite]" />
             ) : (
               <UnfoldIcon size={ICON_SIZE.xs} />
             )}
@@ -921,12 +982,16 @@ export function HunkCard({
       )}
       {activeHint?.floating && (
         <div
-          className="symbol-floating-tooltip"
+          className="pointer-events-none fixed z-[60] max-w-[340px] animate-[panel-enter_120ms_cubic-bezier(0.16,1,0.3,1)] rounded-md border border-border-strong bg-elevated px-[11px] py-2"
           style={{ left: `${activeHint.x}px`, top: `${activeHint.y}px` }}
           role="tooltip"
         >
-          <span className="symbol-floating-name">{activeHint.name}</span>
-          <p className="symbol-floating-note">{activeHint.note}</p>
+          <span className="mb-[3px] block font-mono text-xs font-semibold text-ink-primary">
+            {activeHint.name}
+          </span>
+          <p className="m-0 break-keep whitespace-normal font-sans text-xs leading-[1.5] text-ink-body">
+            {activeHint.note}
+          </p>
         </div>
       )}
     </article>

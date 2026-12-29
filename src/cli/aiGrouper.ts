@@ -116,17 +116,24 @@ function buildPrompt(
   edges: string[],
   hunkSymbols: Map<string, string[]>,
   language: Language,
-): string {
+): { prompt: string; shortIdToReal: Map<string, string> } {
   const outputLanguage = language === 'en' ? 'English' : 'Korean';
-  const compact = hunks.map((h) => ({
-    id: h.id,
-    filePath: h.filePath,
-    layer: h.layer,
-    isTest: h.isTest,
-    section: h.sectionHeading ?? '',
-    symbols: hunkSymbols.get(h.id) ?? [],
-    diffPreview: sampleDiffPreview(h),
-  }));
+  const shortIdToReal = new Map<string, string>();
+  const compact = hunks.map((h, idx) => {
+    const shortId = `h${idx + 1}`;
+    shortIdToReal.set(shortId, h.id);
+    return {
+      id: shortId,
+      filePath: h.filePath,
+      layer: h.layer,
+      isTest: h.isTest,
+      section: h.sectionHeading ?? '',
+      symbols: hunkSymbols.get(h.id) ?? [],
+      diffPreview: sampleDiffPreview(h),
+    };
+  });
+
+  const filePaths = Array.from(new Set(hunks.map((h) => h.filePath)));
 
   const contextLines: string[] = [
     `PR 제목: ${meta.title}`,
@@ -143,7 +150,7 @@ function buildPrompt(
     contextLines.push('', 'PR 내부 파일·심볼 연결 관계:', ...edges.map((e) => `- ${e}`));
   }
 
-  return [
+  const prompt = [
     '당신은 코드 리뷰어가 PR을 기능 흐름별로 빠르게 읽을 수 있도록 변경 블록(hunk)을 묶어주는 도우미입니다.',
     '코드 품질을 평가하거나 장황한 리뷰 코멘트를 쓰지 마세요. 기능 단위 묶음과 1~2문장의 짧은 요약, 주요 함수/심볼의 역할 설명만 작성하세요.',
     `Write every group title, group summary, and symbol description in ${outputLanguage}. Preserve file paths and code identifiers.`,
@@ -151,17 +158,22 @@ function buildPrompt(
     ...contextLines,
     '',
     '규칙:',
-    '1. 아래 입력 목록의 모든 hunk id를 빠짐없이 정확히 한 번씩 포함해야 합니다.',
-    '2. isTest가 true인 hunk는 관련된 기능 그룹의 testHunkIds에 넣으세요.',
-    '3. isTest가 false인 hunk는 해당 기능 그룹의 logicHunkIds에 넣으세요.',
-    '4. 그룹은 2~6개 사이로, 리뷰어가 읽기 좋은 기능 흐름 순서대로 정렬하세요.',
+    '1. groups는 2~6개 사이로, 리뷰어가 읽기 좋은 기능 흐름 순서대로 정렬하고 id를 "g1", "g2", ... 로 붙이세요.',
+    '2. fileMap에 아래 입력 파일 목록의 모든 filePath를 빠짐없이 한 번씩 넣고 가장 잘 맞는 그룹 id("g1" 등)에 매핑하세요.',
+    '3. 한 파일 안에 서로 다른 기능의 hunk가 섞여 있는 경우에만 hunkOverrides에 해당 짧은 id("h1" 등) → 그룹 id를 지정해 분리하세요. (대부분의 파일은 fileMap만으로 충분합니다.)',
+    '4. 테스트 hunk(isTest: true)는 관련 기능 그룹으로 매핑하면 서버가 자동으로 test 영역으로 분리합니다.',
     '5. symbolNotes에는 입력 hunk의 symbols 중 핵심 함수/타입/인터페이스의 역할을 한 문장으로 적으세요.',
     '6. 반드시 아래 JSON 형식만 출력하고 마크다운 코드펜스나 부가 설명을 붙이지 마세요.',
-    '{"groups":[{"title":"<title>","summary":"<summary>","logicHunkIds":["hunk-1"],"testHunkIds":["hunk-2"]}],"symbolNotes":{"handlePaymentWebhook":"<description>"}}',
+    '{"groups":[{"id":"g1","title":"<title>","summary":"<summary>"}],"fileMap":{"src/example.ts":"g1"},"hunkOverrides":{"h14":"g2"},"symbolNotes":{"handlePaymentWebhook":"<description>"}}',
     '',
-    '입력 hunk 목록:',
+    `입력 파일 목록 (${filePaths.length}개):`,
+    JSON.stringify(filePaths),
+    '',
+    `입력 hunk 목록 (${compact.length}개):`,
     JSON.stringify(compact, null, 2),
   ].join('\n');
+
+  return { prompt, shortIdToReal };
 }
 
 function formatCliError(stderr: string, stdout: string, code: number | null, engine: string): string {
@@ -297,6 +309,7 @@ function runCliSubprocess(
 }
 
 interface RawAiGroup {
+  id?: string;
   title?: string;
   summary?: string;
   logicHunkIds?: string[];
@@ -305,7 +318,74 @@ interface RawAiGroup {
 
 interface RawAiResponse {
   groups?: RawAiGroup[];
+  fileMap?: Record<string, string>;
+  hunkOverrides?: Record<string, string>;
   symbolNotes?: Record<string, string>;
+}
+
+function decodeAiGroups(
+  extracted: RawAiResponse,
+  nonNoiseHunks: DiffHunk[],
+  shortIdToReal: Map<string, string>,
+  language: Language,
+): FeatureGroup[] {
+  const rawGroups = extracted.groups ?? [];
+  const groups: FeatureGroup[] = rawGroups.map((g, idx) => ({
+    id: `grp-${idx + 1}`,
+    title: g.title?.trim() || (language === 'en' ? `Feature group ${idx + 1}` : `기능 그룹 ${idx + 1}`),
+    summary: (g.summary ?? '').trim(),
+    kind: 'feature' as const,
+    logicHunkIds: [],
+    testHunkIds: [],
+    noiseHunkIds: [],
+  }));
+
+  const groupIdByKey = new Map<string, FeatureGroup>();
+  rawGroups.forEach((g, idx) => {
+    const group = groups[idx];
+    groupIdByKey.set(group.id, group);
+    if (typeof g.id === 'string' && g.id.trim()) {
+      groupIdByKey.set(g.id.trim(), group);
+    }
+    groupIdByKey.set(`g${idx + 1}`, group);
+  });
+
+  const resolveHunkId = (rawId: string): string => shortIdToReal.get(rawId) ?? rawId;
+
+  const hasFileMap = extracted.fileMap && typeof extracted.fileMap === 'object' && Object.keys(extracted.fileMap).length > 0;
+  if (hasFileMap) {
+    const fileMap = extracted.fileMap!;
+    const overrides = extracted.hunkOverrides && typeof extracted.hunkOverrides === 'object'
+      ? extracted.hunkOverrides
+      : {};
+    const realOverrides = new Map<string, string>();
+    for (const [rawId, targetKey] of Object.entries(overrides)) {
+      if (typeof targetKey === 'string') {
+        realOverrides.set(resolveHunkId(rawId.trim()), targetKey.trim());
+      }
+    }
+
+    for (const h of nonNoiseHunks) {
+      const targetKey = realOverrides.get(h.id) ?? fileMap[h.filePath]?.trim();
+      const targetGroup = targetKey ? groupIdByKey.get(targetKey) : undefined;
+      if (!targetGroup) continue;
+      if (h.isTest) targetGroup.testHunkIds.push(h.id);
+      else targetGroup.logicHunkIds.push(h.id);
+    }
+    return groups;
+  }
+
+  // Legacy fallback: groups[].logicHunkIds / testHunkIds
+  rawGroups.forEach((g, idx) => {
+    const targetGroup = groups[idx];
+    if (Array.isArray(g.logicHunkIds)) {
+      targetGroup.logicHunkIds = g.logicHunkIds.map(resolveHunkId);
+    }
+    if (Array.isArray(g.testHunkIds)) {
+      targetGroup.testHunkIds = g.testHunkIds.map(resolveHunkId);
+    }
+  });
+  return groups;
 }
 
 function extractJsonResponse(rawOutput: string): RawAiResponse | null {
@@ -436,6 +516,18 @@ export function enforceCompleteMapping(
   const missedTest: string[] = [];
   const noiseIds: string[] = [];
 
+  // Build per-file majority group map from already-assigned hunks so occasional misses stay with their file.
+  const fileGroupCounts = new Map<string, Map<FeatureGroup, number>>();
+  for (const g of normalized) {
+    for (const id of [...g.logicHunkIds, ...g.testHunkIds]) {
+      const h = hunkMap[id];
+      if (!h) continue;
+      const counts = fileGroupCounts.get(h.filePath) ?? new Map<FeatureGroup, number>();
+      counts.set(g, (counts.get(g) ?? 0) + 1);
+      fileGroupCounts.set(h.filePath, counts);
+    }
+  }
+
   for (const h of allHunks) {
     if (h.isNoise) {
       noiseIds.push(h.id);
@@ -444,9 +536,30 @@ export function enforceCompleteMapping(
     }
     if (!seen.has(h.id)) {
       seen.add(h.id);
+      const counts = fileGroupCounts.get(h.filePath);
+      if (counts && counts.size > 0) {
+        let bestGroup: FeatureGroup | undefined;
+        let bestCount = -1;
+        for (const [g, count] of counts.entries()) {
+          if (count > bestCount) {
+            bestGroup = g;
+            bestCount = count;
+          }
+        }
+        if (bestGroup) {
+          if (h.isTest) bestGroup.testHunkIds.push(h.id);
+          else bestGroup.logicHunkIds.push(h.id);
+          continue;
+        }
+      }
       if (h.isTest) missedTest.push(h.id);
       else missedLogic.push(h.id);
     }
+  }
+
+  for (const g of normalized) {
+    g.logicHunkIds = sortByLayer(g.logicHunkIds, hunkMap);
+    g.testHunkIds = sortByLayer(g.testHunkIds, hunkMap);
   }
 
   if (missedLogic.length > 0 || missedTest.length > 0) {
@@ -602,7 +715,7 @@ export async function buildReviewSession(params: {
 
   if (targetCli && nonNoiseHunks.length > 0) {
     try {
-      const prompt = buildPrompt(
+      const { prompt, shortIdToReal } = buildPrompt(
         nonNoiseHunks,
         meta,
         symbolGraph.edges,
@@ -623,7 +736,7 @@ export async function buildReviewSession(params: {
         model,
         reasoningEffort,
         aiTimeoutSeconds,
-        expectedIds: new Set(nonNoiseHunks.map((hunk) => hunk.id)),
+        expectedIds: new Set(shortIdToReal.keys()),
         onProgress,
         signal,
       });
@@ -634,15 +747,7 @@ export async function buildReviewSession(params: {
       const extracted = extractJsonResponse(raw);
       if (extracted?.groups) {
         chosenEngine = targetCli;
-        groups = extracted.groups.map((g, idx) => ({
-          id: `grp-${idx + 1}`,
-          title: g.title?.trim() || (language === 'en' ? `Feature group ${idx + 1}` : `기능 그룹 ${idx + 1}`),
-          summary: (g.summary ?? '').trim(),
-          kind: 'feature' as const,
-          logicHunkIds: Array.isArray(g.logicHunkIds) ? g.logicHunkIds : [],
-          testHunkIds: Array.isArray(g.testHunkIds) ? g.testHunkIds : [],
-          noiseHunkIds: [],
-        }));
+        groups = decodeAiGroups(extracted, nonNoiseHunks, shortIdToReal, language);
         if (extracted.symbolNotes && typeof extracted.symbolNotes === 'object') {
           const cleaned: Record<string, string> = {};
           for (const [k, v] of Object.entries(extracted.symbolNotes)) {

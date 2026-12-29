@@ -7,6 +7,7 @@ import {
   XIcon,
 } from '@primer/octicons-react';
 import type { ReviewSession } from '../../shared/types';
+import { Button, cn, DialogShell, ICON_SIZE } from './ui';
 
 interface PaletteItem {
   id: string;
@@ -100,9 +101,10 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
   };
 
   return (
-    <dialog
+    <DialogShell
       ref={dialogRef}
-      className="source-dialog palette-dialog"
+      size="lg"
+      className="mx-auto mt-[min(14vh,120px)] mb-auto"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -111,13 +113,13 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
         if (e.target === dialogRef.current) onClose();
       }}
     >
-      <div className="palette-inner">
-        <div className="palette-search-row">
+      <div className="flex flex-col">
+        <div className="flex items-center gap-2.5 border-b border-border-subtle px-4 py-[13px] text-ink-muted">
           <SearchIcon size={15} className="shrink-0" />
           <input
             ref={inputRef}
             type="text"
-            className="palette-input"
+            className="flex-1 border-0 bg-transparent text-base text-ink-primary outline-none placeholder:text-ink-muted"
             aria-label={t('기능 그룹, 파일 경로, 코드 심볼 검색')}
             placeholder={t('기능 그룹, 파일 경로, 코드 심볼 검색...')}
             value={query}
@@ -135,14 +137,16 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
               }
             }}
           />
-          <button type="button" className="icon-btn" aria-label={t('닫기')} onClick={onClose}>
-            <XIcon size={15} />
-          </button>
+          <Button variant="ghost" size="sm" iconOnly aria-label={t('닫기')} onClick={onClose}>
+            <XIcon size={ICON_SIZE.md} />
+          </Button>
         </div>
 
-        <div className="palette-results" role="listbox" aria-label={t('검색 결과')}>
+        <div className="flex max-h-[360px] flex-col gap-0.5 overflow-y-auto p-1.5" role="listbox" aria-label={t('검색 결과')}>
           {filtered.length === 0 ? (
-            <div className="palette-empty">{t('일치하는 기능이나 파일이 없습니다.')}</div>
+            <div className="px-3 py-8 text-center text-md text-ink-muted">
+              {t('일치하는 기능이나 파일이 없어요.')}
+            </div>
           ) : (
             filtered.map((item, idx) => (
               <button
@@ -150,24 +154,46 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
                 type="button"
                 role="option"
                 aria-selected={idx === selectedIndex}
-                className={`palette-item${idx === selectedIndex ? ' active' : ''}`}
+                className={cn(
+                  'flex w-full cursor-pointer items-start gap-2.5 rounded-md border-0 bg-transparent px-[11px] py-[9px] text-left text-inherit transition-colors duration-120 hover:bg-hover',
+                  idx === selectedIndex && 'bg-hover',
+                )}
                 onMouseEnter={() => setSelectedIndex(idx)}
                 onClick={() => choose(item)}
               >
                 {item.kind === 'group' ? (
-                  <StackIcon size={14} className="palette-icon-group" />
+                  <StackIcon size={14} className="mt-0.5 shrink-0 text-accent" />
                 ) : (
-                  <FileCodeIcon size={14} className="palette-icon-file" />
+                  <FileCodeIcon size={14} className="mt-0.5 shrink-0 text-ink-muted" />
                 )}
-                <div className="palette-item-text">
-                  <span className="palette-item-title">{item.title}</span>
-                  <span className="palette-item-sub">{item.subtitle}</span>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="overflow-hidden text-ellipsis whitespace-nowrap text-md font-semibold text-ink-primary">
+                    {item.title}
+                  </span>
+                  <span className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-muted">
+                    {item.subtitle}
+                  </span>
                 </div>
               </button>
             ))
           )}
         </div>
+        <div
+          className="flex items-center justify-end gap-3 rounded-b-[11px] border-t border-border-subtle bg-rail px-3.5 py-[9px] text-xs text-ink-muted"
+          aria-hidden="true"
+        >
+          <span className="inline-flex items-center gap-1">
+            <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border bg-elevated px-1 font-mono text-[10px] text-ink-body">↑</kbd>
+            <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border bg-elevated px-1 font-mono text-[10px] text-ink-body">↓</kbd>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border bg-elevated px-1 font-mono text-[10px] text-ink-body">↵</kbd>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border bg-elevated px-1 font-mono text-[10px] text-ink-body">esc</kbd>
+          </span>
+        </div>
       </div>
-    </dialog>
+    </DialogShell>
   );
 }

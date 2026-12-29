@@ -4,7 +4,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ColumnsIcon,
-  CommentIcon,
+  CodeReviewIcon,
   GitCommitIcon,
   GitMergeIcon,
   RowsIcon,
@@ -12,7 +12,7 @@ import {
   SlidersIcon,
   ThreeBarsIcon,
 } from '@primer/octicons-react';
-import { ICON_SIZE } from './ui';
+import { Button, cn, ICON_SIZE } from './ui';
 import type { ReviewSession, ThemeId, ViewMode } from '../../shared/types';
 
 interface TopBarProps {
@@ -97,12 +97,12 @@ export function TopBar({
       : session.meta.subtitle;
 
   return (
-    <header className="topbar">
-      <div className="topbar-left">
+    <header className="sticky top-0 z-[25] flex h-topbar shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-rail px-6 max-[960px]:gap-2 max-[960px]:px-3">
+      <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
           ref={mobileRailTriggerRef}
-          className="mobile-menu-btn"
+          className="hidden h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent text-ink-primary hover:bg-surface max-[960px]:inline-flex"
           aria-controls="review-navigation"
           aria-expanded={mobileRailOpen}
           aria-label={t('기능 목록 열기')}
@@ -111,9 +111,9 @@ export function TopBar({
           <ThreeBarsIcon size={ICON_SIZE.md} />
         </button>
 
-        <button
-          type="button"
-          className="btn pr-switcher-btn"
+        <Button
+          variant="secondary"
+          className="min-w-0 max-w-[min(520px,52vw)] justify-start gap-1.5 border-border-subtle bg-transparent px-[9px] text-sm font-medium text-ink-primary hover:border-border-strong hover:bg-surface max-[960px]:max-w-[58vw] max-[960px]:px-[7px]"
           onClick={onOpenSourceDialog}
           title={
             switchingTargetLabel
@@ -122,65 +122,76 @@ export function TopBar({
           }
         >
           {switchingTargetLabel ? (
-            <span className="pr-switcher-num">{switchingTargetLabel}</span>
+            <span className="shrink-0 font-mono text-xs font-semibold text-accent">
+              {switchingTargetLabel}
+            </span>
           ) : (
             <>
-              <span className="pr-switcher-repo">{cleanRepoName}</span>
-              <span className="pr-switcher-slash" aria-hidden="true">/</span>
-              <span className="pr-switcher-num">{currentRefLabel}</span>
+              <span className="shrink-0 font-mono text-xs text-ink-muted max-[960px]:hidden">
+                {cleanRepoName}
+              </span>
+              <span className="shrink-0 font-mono text-xs text-ink-muted max-[960px]:hidden" aria-hidden="true">
+                /
+              </span>
+              <span className="shrink-0 font-mono text-xs font-semibold text-accent">
+                {currentRefLabel}
+              </span>
             </>
           )}
-          <ChevronDownIcon
-            size={ICON_SIZE.xs}
-            className="pr-switcher-chevron"
-          />
-        </button>
+          <ChevronDownIcon size={ICON_SIZE.xs} className="ml-0.5 shrink-0 text-ink-muted" />
+        </Button>
 
         {!switchingTargetLabel && session.meta.headRef && session.meta.baseRef && (
           <div
-            className="topbar-branch-flow"
+            className="inline-flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap border-l border-border-subtle pl-3 font-mono text-xs max-[960px]:hidden"
             title={`${session.meta.headRef} → ${session.meta.baseRef}`}
           >
-            <span className="pr-branch-chip">{session.meta.headRef}</span>
-            <span className="pr-branch-arrow" aria-hidden="true">→</span>
-            <span className="pr-branch-chip target">{session.meta.baseRef}</span>
+            <span className="overflow-hidden text-ellipsis rounded-sm bg-subtle px-1.5 py-0.5 text-ink-muted">
+              {session.meta.headRef}
+            </span>
+            <span className="text-ink-faint" aria-hidden="true">→</span>
+            <span className="shrink-0 overflow-hidden text-ellipsis rounded-sm bg-subtle px-1.5 py-0.5 text-ink-primary">
+              {session.meta.baseRef}
+            </span>
           </div>
         )}
-
       </div>
 
-      <div className="topbar-right">
+      <div className="flex shrink-0 items-center gap-1.5">
         {!switchingTargetLabel && deltaCount > 0 && (
-          <button
-            type="button"
-            className={`btn btn-ghost delta-toggle-btn${deltaOnly ? ' active' : ''}`}
+          <Button
+            variant="ghost"
+            className={cn(
+              'text-ink-muted hover:text-ink-primary',
+              deltaOnly && 'border-accent-border bg-accent-soft text-accent hover:border-accent-border hover:bg-accent-soft hover:text-accent',
+            )}
             aria-pressed={deltaOnly}
             aria-label={t('새 변경 {0}건만 보기', deltaCount)}
             onClick={onToggleDeltaOnly}
             title={t('지난번 확인한 이후 새로 바뀐 블록만 보기')}
           >
             <GitCommitIcon size={ICON_SIZE.sm} />
-            <span className="btn-label-long">{t('새 변경 {0}', deltaCount)}</span>
-          </button>
+            <span className="max-[960px]:hidden">{t('새 변경 {0}', deltaCount)}</span>
+          </Button>
         )}
 
-        <button
-          type="button"
-          className="btn btn-ghost topbar-search-btn"
+        <Button
+          variant="ghost"
+          className="text-ink-muted hover:text-ink-primary"
           onClick={onOpenPalette}
           disabled={Boolean(switchingTargetLabel)}
           aria-label={t('빠른 검색')}
           title={t('빠른 검색 (⌘K)')}
         >
           <SearchIcon size={14} />
-          <span className="btn-label-long">{t('검색')}</span>
-          <span className="shortcut-hint btn-label-long">⌘K</span>
-        </button>
+          <span className="max-[960px]:hidden">{t('검색')}</span>
+          <span className="ml-0.5 font-mono text-xs text-ink-faint max-[960px]:hidden">⌘K</span>
+        </Button>
 
-        <div className="popover-anchor" ref={popoverRef}>
-          <button
-            type="button"
-            className="btn btn-ghost"
+        <div className="relative" ref={popoverRef}>
+          <Button
+            variant="ghost"
+            className="text-ink-muted hover:text-ink-primary"
             aria-haspopup="menu"
             aria-expanded={displayMenuOpen}
             aria-label={t('화면 설정')}
@@ -188,17 +199,23 @@ export function TopBar({
             onClick={() => setDisplayMenuOpen((v) => !v)}
           >
             <SlidersIcon size={ICON_SIZE.sm} />
-            <span className="btn-label-long">{t('화면')}</span>
-          </button>
+            <span className="max-[960px]:hidden">{t('화면')}</span>
+          </Button>
 
           {displayMenuOpen && (
-            <div className="settings-popover" role="menu" aria-label={t('화면 설정')}>
-              <div className="popover-section">
-                <div className="popover-label">{t('Diff 보기')}</div>
-                <div className="popover-segmented">
+            <div
+              className="absolute right-0 top-[calc(100%+6px)] z-50 flex w-[224px] origin-top-right animate-[panel-enter_160ms_cubic-bezier(0.16,1,0.3,1)] flex-col gap-1 rounded-md border border-border bg-elevated p-1.5 shadow-[0_10px_24px_rgba(0,0,0,0.5)] motion-reduce:duration-[1ms]"
+              role="menu"
+              aria-label={t('화면 설정')}
+            >
+              <div className="flex flex-col gap-1.5">
+                <div className="px-2 pt-0.5 text-xs font-semibold text-ink-faint">
+                  {t('Diff 보기')}
+                </div>
+                <div className="grid grid-cols-2 gap-[3px] rounded-sm bg-subtle p-0.5">
                   <button
                     type="button"
-                    className="popover-seg-btn"
+                    className="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-[4px] border-0 bg-transparent text-sm font-medium text-ink-muted hover:text-ink-primary aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-ink-primary"
                     aria-pressed={viewMode === 'unified'}
                     title={t('한 컬럼으로 이어서 보기')}
                     onClick={() => onChangeViewMode('unified')}
@@ -208,7 +225,7 @@ export function TopBar({
                   </button>
                   <button
                     type="button"
-                    className="popover-seg-btn"
+                    className="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-[4px] border-0 bg-transparent text-sm font-medium text-ink-muted hover:text-ink-primary aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-ink-primary"
                     aria-pressed={viewMode === 'split'}
                     title={t('변경 전·후를 좌우로 나란히 보기')}
                     onClick={() => onChangeViewMode('split')}
@@ -219,33 +236,33 @@ export function TopBar({
                 </div>
               </div>
 
-              <div className="popover-divider" />
+              <div className="my-0.5 h-px bg-border-subtle" />
 
-              <div className="popover-section">
-                <div className="popover-label">{t('테마')}</div>
-                <div className="popover-theme-list">
-                  {THEMES.map((t) => {
-                    const active = theme === t.id;
+              <div className="flex flex-col gap-1.5">
+                <div className="px-2 pt-0.5 text-xs font-semibold text-ink-faint">
+                  {t('테마')}
+                </div>
+                <div className="flex flex-col gap-px">
+                  {THEMES.map((item) => {
+                    const active = theme === item.id;
                     return (
                       <button
-                        key={t.id}
+                        key={item.id}
                         type="button"
-                        className={`popover-menu-item${active ? ' active' : ''}`}
+                        className={cn(
+                          'flex h-8 w-full cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-2 text-left text-sm font-medium text-ink-body hover:bg-surface hover:text-ink-primary',
+                          active && 'font-semibold text-ink-primary',
+                        )}
                         aria-pressed={active}
-                        onClick={() => onChangeTheme(t.id)}
+                        onClick={() => onChangeTheme(item.id)}
                       >
                         <span
-                          className="popover-swatch"
-                          style={{ backgroundColor: t.swatch }}
+                          className="h-3 w-3 shrink-0 rounded-[3px] border border-border-strong"
+                          style={{ backgroundColor: item.swatch }}
                           aria-hidden="true"
                         />
-                        <span>{t.label}</span>
-                        {active && (
-                          <CheckIcon
-                            size={13}
-                            className="ml-auto text-accent"
-                          />
-                        )}
+                        <span>{item.label}</span>
+                        {active && <CheckIcon size={13} className="ml-auto text-accent" />}
                       </button>
                     );
                   })}
@@ -255,34 +272,35 @@ export function TopBar({
           )}
         </div>
 
-        <div className="topbar-sep" aria-hidden="true" />
+        <div className="mx-1 h-[18px] w-px bg-border max-[960px]:hidden" aria-hidden="true" />
 
         {!switchingTargetLabel && session.meta.kind === 'github-pr' && (
-          <button
-            type="button"
-            className="btn btn-ghost topbar-pr-status-btn"
+          <Button
+            variant="ghost"
+            className="text-ink-muted hover:text-ink-primary max-[960px]:hidden"
             aria-label={t('PR 상태 및 머지')}
             title={t('PR 상태 · CI 체크 · 머지')}
             onClick={onOpenPrStatusDialog}
           >
             <GitMergeIcon size={14} />
-            <span className="btn-label-long">{t('PR · 머지')}</span>
-          </button>
+            <span>{t('PR · 머지')}</span>
+          </Button>
         )}
 
-        <button
-          type="button"
-          className="btn btn-primary"
+        <Button
+          variant="primary"
           disabled={Boolean(switchingTargetLabel)}
           onClick={onOpenSubmitDialog}
         >
-          <CommentIcon size={ICON_SIZE.sm} />
-          <span className="btn-label-long">{t('리뷰 제출')}</span>
-          <span className="btn-label-short">{t('제출')}</span>
+          <CodeReviewIcon size={ICON_SIZE.sm} />
+          <span className="max-[960px]:hidden">{t('리뷰 제출')}</span>
+          <span className="hidden max-[960px]:inline">{t('제출')}</span>
           {!switchingTargetLabel && commentCount > 0 && (
-            <span className="comment-count-badge">{commentCount}</span>
+            <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent-ink px-[5px] font-mono text-xs font-bold text-accent">
+              {commentCount}
+            </span>
           )}
-        </button>
+        </Button>
       </div>
     </header>
   );
