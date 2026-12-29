@@ -10,7 +10,6 @@ import {
 } from '@primer/octicons-react';
 import type { MergeMethod, PrStatusInfo, ReviewSession } from '../../shared/types';
 import { CustomSelect } from './CustomSelect';
-import { MarkdownBody } from './MarkdownBody';
 
 interface PrStatusDialogProps {
   open: boolean;
@@ -25,11 +24,27 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
   const [error, setError] = useState<string | null>(null);
   const [mergeMethod, setMergeMethod] = useState<MergeMethod>('squash');
   const [deleteBranch, setDeleteBranch] = useState(true);
+  const [commitTitle, setCommitTitle] = useState('');
+  const [commitBody, setCommitBody] = useState('');
   const [merging, setMerging] = useState(false);
   const [mergeSuccess, setMergeSuccess] = useState<string | null>(null);
   const [confirmMerge, setConfirmMerge] = useState(false);
 
   const isGithubPr = session.meta.kind === 'github-pr' && Boolean(session.meta.prNumber);
+
+  const buildDefaultCommit = (method: MergeMethod) => {
+    const num = session.meta.prNumber;
+    if (method === 'squash') {
+      const title = `${session.meta.title}${num ? ` (#${num})` : ''}`;
+      const body = (session.meta.commitMessages ?? []).map((m) => `* ${m}`).join('\n');
+      return { title, body };
+    }
+    if (method === 'merge') {
+      const title = `Merge pull request #${num ?? ''} from ${session.meta.headRef ?? ''}`.trim();
+      return { title, body: session.meta.title };
+    }
+    return { title: '', body: '' };
+  };
 
   const loadStatus = async () => {
     if (!isGithubPr) return;
@@ -62,16 +77,33 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
 
   const handleMerge = async () => {
     if (!confirmMerge) {
+      const defaults = buildDefaultCommit(mergeMethod);
+      setCommitTitle(defaults.title);
+      setCommitBody(defaults.body);
       setConfirmMerge(true);
+      return;
+    }
+    if (mergeMethod === 'squash' && !commitTitle.trim()) {
+      setError('Squash 커밋 제목을 입력하세요.');
       return;
     }
     setMerging(true);
     setError(null);
     try {
+      const payload: {
+        method: MergeMethod;
+        deleteBranch: boolean;
+        commitTitle?: string;
+        commitBody?: string;
+      } = { method: mergeMethod, deleteBranch };
+      if (mergeMethod !== 'rebase') {
+        payload.commitTitle = commitTitle.trim();
+        payload.commitBody = commitBody.trim();
+      }
       const res = await fetch('/api/pr/merge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ method: mergeMethod, deleteBranch }),
+        body: JSON.stringify(payload),
       });
       const data = (await res.json()) as { ok?: boolean; output?: string; error?: string };
       if (!res.ok) throw new Error(data.error ?? '머지에 실패했습니다.');
@@ -94,6 +126,22 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
       return <XCircleIcon size={14} className="shrink-0" fill="var(--status-danger)" />;
     }
     return <ClockIcon size={14} className="shrink-0" fill="var(--status-warn)" />;
+  };
+
+  const renderStatusBadgeClass = (value: string) => {
+    const upper = value.toUpperCase();
+    if (
+      upper === 'OPEN' ||
+      upper === 'MERGEABLE' ||
+      upper === 'APPROVED' ||
+      upper === 'MERGED'
+    ) {
+      return 'layer-badge status-badge-ok';
+    }
+    if (upper === 'CONFLICTING' || upper === 'CHANGES_REQUESTED' || upper === 'CLOSED') {
+      return 'layer-badge status-badge-danger';
+    }
+    return 'layer-badge status-badge-warn';
   };
 
   return (
@@ -141,28 +189,26 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
           <>
             {status && (
               <>
-                <div className="pr-status-badges">
-                  <span className="layer-badge">{status.state}</span>
-                  {status.reviewDecision && (
-                    <span
-                      className={`layer-badge${
-                        status.reviewDecision === 'APPROVED' ? ' layer-test' : ''
-                      }`}
-                    >
-                      {status.reviewDecision}
+                <div className="pr-status-summary">
+                  <div className="pr-status-badges">
+                    <span className={renderStatusBadgeClass(status.state)}>{status.state}</span>
+                    {status.reviewDecision && (
+                      <span className={renderStatusBadgeClass(status.reviewDecision)}>
+                        {status.reviewDecision}
+                      </span>
+                    )}
+                    <span className={renderStatusBadgeClass(status.mergeable)}>
+                      {status.mergeable}
                     </span>
-                  )}
-                  <span className="layer-badge">{status.mergeable}</span>
-                </div>
-
-                {status.body.trim() && (
-                  <div className="field">
-                    <label>PR 본문</label>
-                    <div className="pr-body-preview">
-                      <MarkdownBody content={status.body} />
-                    </div>
                   </div>
-                )}
+                  {session.meta.headRef && session.meta.baseRef && (
+                    <div className="pr-branch-flow">
+                      <span className="pr-branch-chip">{session.meta.headRef}</span>
+                      <span className="pr-branch-arrow" aria-hidden="true">→</span>
+                      <span className="pr-branch-chip target">{session.meta.baseRef}</span>
+                    </div>
+                  )}
+                </div>
 
                 <div className="field">
                   <label>CI 체크 ({status.checks.length})</label>
@@ -223,6 +269,34 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                       />
                       <span>머지 후 원격 브랜치 삭제</span>
                     </label>
+
+                    {confirmMerge && mergeMethod !== 'rebase' && (
+                      <div className="flex flex-col gap-3 rounded-md border border-border bg-subtle p-3">
+                        <div className="field">
+                          <label htmlFor="merge-commit-title">
+                            {mergeMethod === 'squash' ? 'Squash 커밋 제목' : '머지 커밋 제목'}
+                          </label>
+                          <input
+                            id="merge-commit-title"
+                            type="text"
+                            value={commitTitle}
+                            onChange={(e) => setCommitTitle(e.target.value)}
+                            placeholder="커밋 제목 입력"
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="merge-commit-body">커밋 메시지 (선택)</label>
+                          <textarea
+                            id="merge-commit-body"
+                            className="comment-textarea"
+                            rows={4}
+                            value={commitBody}
+                            onChange={(e) => setCommitBody(e.target.value)}
+                            placeholder="추가 설명을 입력하세요."
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </>
@@ -232,14 +306,28 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
             {error && <div className="error-banner">{error}</div>}
 
             <div className="dialog-actions">
-              <button type="button" className="btn btn-ghost" onClick={onClose}>
-                닫기
-              </button>
+              {confirmMerge ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={merging}
+                  onClick={() => {
+                    setConfirmMerge(false);
+                    setError(null);
+                  }}
+                >
+                  취소
+                </button>
+              ) : (
+                <button type="button" className="btn btn-ghost" onClick={onClose}>
+                  닫기
+                </button>
+              )}
               {status?.state === 'OPEN' && !mergeSuccess && (
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={merging}
+                  disabled={merging || (confirmMerge && mergeMethod === 'squash' && !commitTitle.trim())}
                   onClick={handleMerge}
                 >
                   <GitMergeIcon size={14} />
@@ -247,7 +335,7 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                     {merging
                       ? '머지 중...'
                       : confirmMerge
-                        ? `정말 ${mergeMethod} 머지 실행`
+                        ? `${mergeMethod === 'squash' ? 'Squash' : mergeMethod === 'rebase' ? 'Rebase' : 'Merge'} 머지 실행`
                         : 'PR 머지'}
                   </span>
                 </button>

@@ -455,7 +455,15 @@ export async function startViewerServer(
         const method: MergeMethod =
           rawMethod === 'squash' || rawMethod === 'rebase' ? rawMethod : 'merge';
         const deleteBranch = Boolean(body.deleteBranch);
-        const result = await mergePr(currentSession, method, deleteBranch, options.cwd);
+        const subject =
+          typeof body.commitTitle === 'string' && body.commitTitle.trim()
+            ? body.commitTitle.trim()
+            : undefined;
+        const commitBody = typeof body.commitBody === 'string' ? body.commitBody : undefined;
+        const result = await mergePr(currentSession, method, deleteBranch, options.cwd, {
+          subject,
+          body: commitBody,
+        });
         sendJson(res, 200, { ok: true, output: result.output });
       } catch (err) {
         sendJson(res, 400, {

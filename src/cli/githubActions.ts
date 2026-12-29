@@ -287,6 +287,7 @@ export async function mergePr(
   method: MergeMethod,
   deleteBranch: boolean,
   cwd: string,
+  commitOptions?: { subject?: string; body?: string },
 ): Promise<{ output: string }> {
   if (session.meta.kind !== 'github-pr' || !session.meta.prNumber) {
     throw new Error('GitHub PR 세션에서만 머지할 수 있습니다.');
@@ -296,6 +297,14 @@ export async function mergePr(
     method === 'squash' ? '--squash' : method === 'rebase' ? '--rebase' : '--merge';
   const args = ['pr', 'merge', String(session.meta.prNumber), flag];
   if (deleteBranch) args.push('--delete-branch');
+  if (method !== 'rebase') {
+    if (commitOptions?.subject) {
+      args.push('--subject', commitOptions.subject);
+    }
+    if (commitOptions?.body !== undefined) {
+      args.push('--body', commitOptions.body);
+    }
+  }
 
   const stdout = await runGh(args, cwd);
   return { output: stdout.trim() };

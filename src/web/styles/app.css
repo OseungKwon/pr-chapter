@@ -1322,7 +1322,9 @@ td.line-comment-end {
 
 .split-code {
   width: calc(50% - 48px);
-  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
   padding: 0 10px !important;
 }
 
@@ -2536,10 +2538,36 @@ dialog.palette-dialog {
 }
 
 /* PR Status / Checks / Merge Dialog */
+.pr-status-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
 .pr-status-badges {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.status-badge-ok {
+  color: var(--status-success);
+  background: var(--status-success-soft);
+  border-color: transparent;
+}
+
+.status-badge-warn {
+  color: var(--status-warn);
+  background: var(--status-warn-soft);
+  border-color: transparent;
+}
+
+.status-badge-danger {
+  color: var(--status-danger);
+  background: var(--status-danger-soft);
+  border-color: transparent;
 }
 
 .pr-body-preview {
@@ -2549,8 +2577,8 @@ dialog.palette-dialog {
   color: var(--text-body);
   font-size: var(--text-sm);
   line-height: 1.55;
-  white-space: pre-wrap;
-  max-height: 160px;
+  white-space: normal;
+  max-height: 180px;
   overflow-y: auto;
 }
 
