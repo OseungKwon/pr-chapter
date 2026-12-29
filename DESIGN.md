@@ -1,5 +1,5 @@
 ---
-name: pr-lens
+name: pr-chapter
 description: Local semantic PR review CLI and web workbench with switchable dark themes and syntax highlighting
 colors:
   canvas: "#161920"
@@ -66,13 +66,13 @@ components:
     padding: "0"
 ---
 
-# Design System: pr-lens
+# Design System: pr-chapter
 
 ## Overview
 
 **Creative North Star: "The Semantic Workbench"**
 
-`pr-lens` is built for focused, sustained code reading rather than decorative AI commentary. The interface uses a calm dark reading canvas, a committed left index rail for semantic feature navigation, and synchronized syntax-highlighting tokens across three user-selectable dark themes (`One Dark` default, `GitHub Dark Dimmed`, and `GitHub Dark`).
+`pr-chapter` is built for focused, sustained code reading rather than decorative AI commentary. The interface uses a calm dark reading canvas, a committed left index rail for semantic feature navigation, and synchronized syntax-highlighting tokens across three user-selectable dark themes (`One Dark` default, `GitHub Dark Dimmed`, and `GitHub Dark`).
 
 AI stays quiet and bounded to a one-to-two-line functional brief at the top of each feature group. Mechanical noise and test files remain intact for trust, yet stay folded out of the primary reading path until explicitly opened.
 
