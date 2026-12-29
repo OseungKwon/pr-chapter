@@ -127,8 +127,9 @@ export function HunkCard({
     name: string;
     note: string;
     lineKey?: string;
-    fallbackToBar: boolean;
-    maxWidth?: number;
+    floating: boolean;
+    x: number;
+    y: number;
   } | null>(null);
   const [dragSelection, setDragSelection] = useState<{
     side: CommentSide;
@@ -363,13 +364,7 @@ export function HunkCard({
           <span className="hunk-path" title={hunk.filePath}>
             {hunk.filePath}
           </span>
-          {activeHint?.fallbackToBar ? (
-            <span className="hunk-header-hint" role="status">
-              // {activeHint.note}
-            </span>
-          ) : (
-            <span className="hunk-range">{hunk.header}</span>
-          )}
+          <span className="hunk-range">{hunk.header}</span>
         </div>
 
         <div className="hunk-right">
@@ -533,14 +528,26 @@ export function HunkCard({
           const availableWidth = Math.max(0, Math.floor(freeSpace - 40));
           const estimatedWidth =
             Array.from(note).reduce((sum, ch) => sum + (ch.charCodeAt(0) > 127 ? 12 : 6.8), 0) + 24;
-          const hasGhostSpace =
+          const fitsInline =
             Boolean(lineKey) && availableWidth >= 220 && availableWidth >= estimatedWidth;
+
+          const rect = el.getBoundingClientRect();
+          const tooltipMaxW = 340;
+          const margin = 12;
+          const clampedX = Math.min(
+            Math.max(margin, rect.left),
+            window.innerWidth - tooltipMaxW - margin,
+          );
+          const placeAbove = rect.bottom + 72 > window.innerHeight;
+          const y = placeAbove ? rect.top - 8 : rect.bottom + 8;
+
           setActiveHint({
             name,
             note,
             lineKey,
-            fallbackToBar: !hasGhostSpace,
-            maxWidth: hasGhostSpace ? availableWidth : undefined,
+            floating: !fitsInline,
+            x: clampedX,
+            y,
           });
         }}
         onMouseOut={(e) => {
@@ -598,9 +605,7 @@ export function HunkCard({
                 const lineIdentity = `${line.type}:${line.oldLine ?? ''}:${line.newLine ?? ''}`;
                 const isFreshLine = freshLineKeys.size > 0 && !freshLineKeys.has(lineIdentity);
                 const showGhostNote =
-                  activeHint !== null &&
-                  !activeHint.fallbackToBar &&
-                  activeHint.lineKey === rowKey;
+                  activeHint !== null && !activeHint.floating && activeHint.lineKey === rowKey;
 
                 return (
                   <FragmentRow key={idx}>
@@ -648,11 +653,7 @@ export function HunkCard({
                         <span className="diff-code-wrap">
                           <span dangerouslySetInnerHTML={{ __html: highlighted }} />
                           {showGhostNote && activeHint && (
-                            <span
-                              className="inline-ghost-note"
-                              style={activeHint.maxWidth ? { maxWidth: `${activeHint.maxWidth}px` } : undefined}
-                              role="status"
-                            >
+                            <span className="inline-ghost-note" role="status">
                               // {activeHint.note}
                             </span>
                           )}
@@ -917,6 +918,16 @@ export function HunkCard({
             <span>{expanding === 'down' ? t('아래 20줄 불러오는 중') : t('아래 20줄 펼치기')}</span>
           </span>
         </button>
+      )}
+      {activeHint?.floating && (
+        <div
+          className="symbol-floating-tooltip"
+          style={{ left: `${activeHint.x}px`, top: `${activeHint.y}px` }}
+          role="tooltip"
+        >
+          <span className="symbol-floating-name">{activeHint.name}</span>
+          <p className="symbol-floating-note">{activeHint.note}</p>
+        </div>
       )}
     </article>
   );
