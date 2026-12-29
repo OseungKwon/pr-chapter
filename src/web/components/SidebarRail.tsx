@@ -1,13 +1,31 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Circle,
   FileCode2,
   Filter,
   GitPullRequest,
   Layers,
+  RotateCcw,
 } from 'lucide-react';
 import type { FeatureGroup, ReviewSession } from '../../shared/types';
+
+function summarizeFallbackReason(raw: string): string {
+  const lower = raw.toLowerCase();
+  const engineMatch = raw.match(/\b(claude|gemini|codex|agy)\b/i);
+  const engine = engineMatch ? engineMatch[1] : 'AI';
+  if (lower.includes('oauth') || lower.includes('authenticate') || lower.includes('login')) {
+    return `${engine} 인증이 만료되었습니다`;
+  }
+  if (lower.includes('timed out') || lower.includes('timeout')) {
+    return `${engine} 응답 시간이 초과되었습니다`;
+  }
+  if (lower.includes('json') || lower.includes('parse')) {
+    return `${engine} 응답 형식을 읽지 못했습니다`;
+  }
+  return `${engine} CLI 실행에 실패했습니다`;
+}
 
 interface SidebarRailProps {
   session: ReviewSession;
@@ -16,6 +34,8 @@ interface SidebarRailProps {
   mobileOpen: boolean;
   onSelectGroup: (id: string, hunkId?: string) => void;
   onCloseMobile: () => void;
+  onRetryAi?: () => void;
+  onOpenSourceDialog?: () => void;
 }
 
 export function SidebarRail({
@@ -25,8 +45,11 @@ export function SidebarRail({
   mobileOpen,
   onSelectGroup,
   onCloseMobile,
+  onRetryAi,
+  onOpenSourceDialog,
 }: SidebarRailProps) {
   const [railMode, setRailMode] = useState<'feature' | 'file'>('feature');
+  const [showErrorDetail, setShowErrorDetail] = useState(false);
 
   const featureGroups = session.groups.filter((g) => g.kind === 'feature');
   const noiseGroups = session.groups.filter((g) => g.kind === 'noise');
@@ -131,7 +154,7 @@ export function SidebarRail({
           <div className="brand-row">
             <span className="brand-name">
               <Layers size={14} strokeWidth={1.85} />
-              pr-lens
+              pr-chapter
             </span>
             <div className="brand-tags">
               {session.cached && <span className="cache-pill">캐시</span>}
@@ -237,6 +260,43 @@ export function SidebarRail({
               완료
             </span>
           </div>
+          <div className="rail-footer-meta">
+            <span>심볼 설명 {Object.keys(session.symbolNotes ?? {}).length}개</span>
+            {session.cached && <span>· 캐시됨</span>}
+          </div>
+          {session.aiFallbackReason && (
+            <div className="rail-fallback-card" role="status">
+              <div className="rail-fallback-head">
+                <AlertCircle size={13} strokeWidth={2} className="rail-fallback-icon" />
+                <span className="rail-fallback-title">
+                  {summarizeFallbackReason(session.aiFallbackReason)}
+                </span>
+              </div>
+              <div className="rail-fallback-actions">
+                {onRetryAi && (
+                  <button type="button" className="rail-inline-btn" onClick={onRetryAi}>
+                    <RotateCcw size={11} strokeWidth={2} />
+                    <span>재시도</span>
+                  </button>
+                )}
+                {onOpenSourceDialog && (
+                  <button type="button" className="rail-inline-btn" onClick={onOpenSourceDialog}>
+                    엔진 변경
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="rail-inline-btn muted"
+                  onClick={() => setShowErrorDetail((v) => !v)}
+                >
+                  {showErrorDetail ? '닫기' : '상세'}
+                </button>
+              </div>
+              {showErrorDetail && (
+                <pre className="rail-fallback-detail">{session.aiFallbackReason}</pre>
+              )}
+            </div>
+          )}
           <div className="kbd-hints">
             <span>j/k 이동</span>
             <span>r 완료</span>

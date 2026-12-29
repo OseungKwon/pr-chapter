@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Columns2,
   FolderGit2,
+  GitCommitHorizontal,
+  GitMerge,
+  GitPullRequest,
+  Loader2,
   Menu,
   MessageSquare,
   Rows2,
@@ -17,14 +22,20 @@ interface TopBarProps {
   theme: ThemeId;
   viewMode: ViewMode;
   commentCount: number;
+  deltaCount: number;
+  deltaOnly: boolean;
   activeGroupReviewed: boolean;
   isFeatureGroup: boolean;
+  analyzingLabel?: string | null;
   onChangeTheme: (theme: ThemeId) => void;
   onChangeViewMode: (mode: ViewMode) => void;
+  onToggleDeltaOnly: () => void;
+  onMarkDeltaSeen: () => void;
   onToggleReviewed: () => void;
   onOpenSourceDialog: () => void;
   onOpenPalette: () => void;
   onOpenSubmitDialog: () => void;
+  onOpenPrStatusDialog: () => void;
   onToggleMobileRail: () => void;
 }
 
@@ -32,6 +43,8 @@ const THEMES: Array<{ id: ThemeId; label: string; swatch: string }> = [
   { id: 'one-dark', label: 'One Dark', swatch: '#1c2029' },
   { id: 'github-dimmed', label: 'GitHub Dimmed', swatch: '#22272e' },
   { id: 'github-dark', label: 'GitHub Dark', swatch: '#090c10' },
+  { id: 'github-light', label: 'GitHub Light', swatch: '#ffffff' },
+  { id: 'one-light', label: 'One Light', swatch: '#f0f1f4' },
 ];
 
 export function TopBar({
@@ -39,14 +52,20 @@ export function TopBar({
   theme,
   viewMode,
   commentCount,
+  deltaCount,
+  deltaOnly,
   activeGroupReviewed,
   isFeatureGroup,
+  analyzingLabel,
   onChangeTheme,
   onChangeViewMode,
+  onToggleDeltaOnly,
+  onMarkDeltaSeen,
   onToggleReviewed,
   onOpenSourceDialog,
   onOpenPalette,
   onOpenSubmitDialog,
+  onOpenPrStatusDialog,
   onToggleMobileRail,
 }: TopBarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -88,9 +107,40 @@ export function TopBar({
           <FolderGit2 size={14} strokeWidth={1.75} style={{ color: 'var(--text-muted)' }} />
           <span>{cleanRepoName}</span>
         </span>
+
+        <button
+          type="button"
+          className="btn pr-list-trigger"
+          onClick={onOpenSourceDialog}
+          title="열린 PR 목록 보기 및 소스 변경"
+        >
+          <GitPullRequest size={13} strokeWidth={1.85} />
+          <span>PR 목록</span>
+          <ChevronDown size={13} strokeWidth={1.75} style={{ color: 'var(--text-muted)' }} />
+        </button>
+
+        {analyzingLabel && (
+          <span className="analyzing-pill" role="status" aria-live="polite">
+            <Loader2 size={12} strokeWidth={2.2} className="spin" />
+            <span>{analyzingLabel}</span>
+          </span>
+        )}
       </div>
 
       <div className="topbar-right">
+        {deltaCount > 0 && (
+          <button
+            type="button"
+            className={`btn btn-ghost delta-toggle-btn${deltaOnly ? ' active' : ''}`}
+            aria-pressed={deltaOnly}
+            onClick={onToggleDeltaOnly}
+            title="이전 리뷰 기준점 이후 새로 변경된 블록만 보기"
+          >
+            <GitCommitHorizontal size={14} strokeWidth={1.75} />
+            <span className="btn-label-long">새 변경 {deltaCount}</span>
+          </button>
+        )}
+
         <button
           type="button"
           className="btn btn-ghost topbar-search-btn"
@@ -187,11 +237,32 @@ export function TopBar({
                 <SlidersHorizontal size={13} strokeWidth={1.75} style={{ color: 'var(--text-muted)' }} />
                 <span>소스 · AI CLI 변경</span>
               </button>
+
+              {deltaCount > 0 && (
+                <button
+                  type="button"
+                  className="popover-menu-item"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    onMarkDeltaSeen();
+                  }}
+                >
+                  <GitCommitHorizontal size={13} strokeWidth={1.75} style={{ color: 'var(--text-muted)' }} />
+                  <span>현재 시점을 재리뷰 기준점으로 저장</span>
+                </button>
+              )}
             </div>
           )}
         </div>
 
         <div className="topbar-sep" aria-hidden="true" />
+
+        {session.meta.kind === 'github-pr' && (
+          <button type="button" className="btn btn-ghost" onClick={onOpenPrStatusDialog}>
+            <GitMerge size={14} strokeWidth={1.75} />
+            <span className="btn-label-long">PR · 머지</span>
+          </button>
+        )}
 
         <button
           type="button"

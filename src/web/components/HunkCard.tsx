@@ -4,7 +4,10 @@ import {
   Check,
   ChevronsDownUp,
   Copy,
+  ExternalLink,
   FileCode2,
+  GitBranch,
+  MessageCircle,
   Pencil,
   Plus,
   Trash2,
@@ -13,6 +16,7 @@ import type {
   CommentSide,
   DiffHunk,
   DiffLine,
+  ExistingPrComment,
   HunkLayer,
   InlineCommentDraft,
   ViewMode,
@@ -22,13 +26,18 @@ import {
   buildAlignedSplitRows,
   highlightLineWithMarks,
 } from '../lib/inlineDiff';
+import { highlightLine } from '../lib/highlight';
 import { CommentComposer } from './CommentComposer';
+import { MarkdownBody } from './MarkdownBody';
 
 interface HunkCardProps {
   hunk: DiffHunk;
   viewMode: ViewMode;
   comments: InlineCommentDraft[];
+  existingComments?: ExistingPrComment[];
   symbolNotes?: Record<string, string>;
+  repoRoot?: string;
+  isDeltaChanged?: boolean;
   onAddComment: (payload: {
     hunkId: string;
     filePath: string;
@@ -79,17 +88,20 @@ export function HunkCard({
   hunk,
   viewMode,
   comments,
+  existingComments = [],
   symbolNotes,
+  repoRoot,
+  isDeltaChanged,
   onAddComment,
   onUpdateComment,
   onDeleteComment,
   onExpandContext,
 }: HunkCardProps) {
   const [copied, setCopied] = useState(false);
+  const [callersOpen, setCallersOpen] = useState(false);
   const [composerRange, setComposerRange] = useState<CommentRange | null>(null);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [expanding, setExpanding] = useState<'up' | 'down' | null>(null);
-  const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
   const [activeHint, setActiveHint] = useState<{
     name: string;
     note: string;
@@ -138,12 +150,20 @@ export function HunkCard({
     return map;
   }, [comments]);
 
-  const hunkSymbolChips = useMemo(() => {
-    if (!symbolNotes || !hunk.symbols) return [];
-    return hunk.symbols
-      .filter((sym) => Boolean(symbolNotes[sym]))
-      .map((sym) => ({ name: sym, note: symbolNotes[sym] }));
-  }, [hunk.symbols, symbolNotes]);
+  const existingByKey = useMemo(() => {
+    const map = new Map<string, ExistingPrComment[]>();
+    for (const c of existingComments) {
+      const key = `${c.side}:${c.line}`;
+      const list = map.get(key) ?? [];
+      list.push(c);
+      map.set(key, list);
+    }
+    return map;
+  }, [existingComments]);
+
+  const editorHref = repoRoot
+    ? `vscode://file/${repoRoot.replace(/\/+$/, '')}/${hunk.filePath}:${hunk.newStart}`
+    : null;
 
   const firstLineNo = hunk.lines[0]?.newLine ?? hunk.lines[0]?.oldLine ?? hunk.newStart;
 
@@ -197,6 +217,31 @@ export function HunkCard({
     setComposerRange(null);
   };
 
+  const renderExistingComments = (items: ExistingPrComment[]) => {
+    if (items.length === 0) return null;
+    return items.map((c) => (
+      <div key={c.id} className="existing-comment-card">
+        <div className="inline-comment-head">
+          <span className="existing-comment-author">
+            <MessageCircle size={12} strokeWidth={1.75} />@{c.author}
+          </span>
+          {c.url && (
+            <a
+              href={c.url}
+              target="_blank"
+              rel="noreferrer"
+              className="existing-comment-link"
+              title="GitHub에서 보기"
+            >
+              GitHub <ExternalLink size={11} strokeWidth={1.75} />
+            </a>
+          )}
+        </div>
+        <MarkdownBody content={c.body} />
+      </div>
+    ));
+  };
+
   const renderCommentsList = (lineComments: InlineCommentDraft[]) => {
     if (lineComments.length === 0) return null;
     return lineComments.map((c) => {
@@ -243,7 +288,7 @@ export function HunkCard({
               </button>
             </div>
           </div>
-          <p className="inline-comment-body">{c.body}</p>
+          <MarkdownBody content={c.body} />
         </div>
       );
     });
@@ -266,63 +311,102 @@ export function HunkCard({
           <FileCode2
             size={14}
             strokeWidth={1.75}
-            style={{ flexShrink: 0, color: 'var(--text-muted)' }}
+            style={{ flexShrink: 0, color: 'var(--text-faint)' }}
           />
           <span className="hunk-path" title={hunk.filePath}>
             {hunk.filePath}
           </span>
-          <span className="hunk-range">{hunk.header}</span>
+          {activeHint?.fallbackToBar ? (
+            <span className="hunk-header-hint" role="status">
+              // {activeHint.note}
+            </span>
+          ) : (
+            <span className="hunk-range">{hunk.header}</span>
+          )}
         </div>
 
         <div className="hunk-right">
-          <span className={`layer-badge layer-${hunk.layer}`}>
+          {isDeltaChanged && (
+            <span className="delta-inline">
+              <span className="delta-dot" aria-hidden="true" />새 변경
+            </span>
+          )}
+          {hunk.externalCallers && hunk.externalCallers.length > 0 && (
+            <button
+              type="button"
+              className={`blast-inline-btn${callersOpen ? ' active' : ''}`}
+              aria-expanded={callersOpen}
+              onClick={() => setCallersOpen((v) => !v)}
+              title="PR에 포함되지 않은 저장소 내 외부 호출부 보기"
+            >
+              <GitBranch size={12} strokeWidth={1.75} />
+              <span>외부 호출부 {hunk.externalCallers.length}</span>
+            </button>
+          )}
+          <span className={`layer-text layer-text-${hunk.layer}`}>
             {hunk.isNoise && hunk.noiseReason ? hunk.noiseReason : LAYER_LABEL[hunk.layer]}
           </span>
           <span className="hunk-delta">
             <span className="stat-add">+{hunk.additions}</span>
             <span className="stat-del">-{hunk.deletions}</span>
           </span>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={handleCopyPath}
-            title="파일 경로와 줄 번호 복사"
-            aria-label="파일 경로와 줄 번호 복사"
-          >
-            {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
-          </button>
+          <span className="hunk-actions">
+            {editorHref && (
+              <a
+                href={editorHref}
+                className="icon-btn"
+                title="VS Code에서 바로 열기"
+                aria-label="VS Code에서 바로 열기"
+              >
+                <ExternalLink size={13} strokeWidth={1.75} />
+              </a>
+            )}
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={handleCopyPath}
+              title="파일 경로와 줄 번호 복사"
+              aria-label="파일 경로와 줄 번호 복사"
+            >
+              {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
+            </button>
+          </span>
         </div>
       </header>
 
-      {hunkSymbolChips.length > 0 && (
-        <div className="symbol-strip" aria-label="이 블록의 주요 심볼">
-          <div className="symbol-strip-chips">
-            {hunkSymbolChips.map((chip) => {
-              const isSelected = hoveredSymbol === chip.name || activeHint?.name === chip.name;
+      {callersOpen && hunk.externalCallers && hunk.externalCallers.length > 0 && (
+        <div className="blast-panel" aria-label="PR 밖 외부 호출부">
+          <div className="blast-panel-head">
+            PR에 포함되지 않은 외부 참조 ({hunk.externalCallers.length}곳)
+          </div>
+          <ul className="blast-list">
+            {hunk.externalCallers.map((ref, idx) => {
+              const refHref = repoRoot
+                ? `vscode://file/${repoRoot.replace(/\/+$/, '')}/${ref.filePath}:${ref.line}`
+                : null;
               return (
-                <span
-                  key={chip.name}
-                  className={`symbol-chip${isSelected ? ' active' : ''}`}
-                  tabIndex={0}
-                  onMouseEnter={() => setHoveredSymbol(chip.name)}
-                  onMouseLeave={() =>
-                    setHoveredSymbol((prev) => (prev === chip.name ? null : prev))
-                  }
-                  onFocus={() => setHoveredSymbol(chip.name)}
-                  onBlur={() => setHoveredSymbol((prev) => (prev === chip.name ? null : prev))}
-                >
-                  <code className="symbol-chip-name">{chip.name}</code>
-                </span>
+                <li key={`${ref.filePath}:${ref.line}:${idx}`} className="blast-item">
+                  <div className="blast-item-top">
+                    <span className="blast-loc">
+                      <code>{ref.filePath}:{ref.line}</code>
+                      <span className="blast-sym">{ref.symbol}</span>
+                    </span>
+                    {refHref && (
+                      <a href={refHref} className="blast-open-link">
+                        열기 <ExternalLink size={11} strokeWidth={1.75} />
+                      </a>
+                    )}
+                  </div>
+                  <div
+                    className="blast-code"
+                    dangerouslySetInnerHTML={{
+                      __html: highlightLine(ref.preview, hunk.language),
+                    }}
+                  />
+                </li>
               );
             })}
-          </div>
-
-          {((hoveredSymbol && symbolNotes?.[hoveredSymbol]) || activeHint?.fallbackToBar) && (
-            <span className="symbol-strip-note" role="status">
-              <span className="symbol-strip-comment">//</span>{' '}
-              {(hoveredSymbol && symbolNotes?.[hoveredSymbol]) || activeHint?.note}
-            </span>
-          )}
+          </ul>
         </div>
       )}
 
@@ -418,6 +502,9 @@ export function HunkCard({
                 const lineComments = target
                   ? commentsByKey.get(`${target.side}:${target.line}`) ?? []
                   : [];
+                const lineExisting = target
+                  ? existingByKey.get(`${target.side}:${target.line}`) ?? []
+                  : [];
                 const isSelected = target
                   ? isLineInRange(activeRange, target.side, target.line)
                   : false;
@@ -433,6 +520,11 @@ export function HunkCard({
                   target !== null &&
                   activeRange.side === target.side &&
                   activeRange.startLine === target.line;
+                const isSelectionEnd =
+                  activeRange !== null &&
+                  target !== null &&
+                  activeRange.side === target.side &&
+                  activeRange.endLine === target.line;
 
                 const rowKey = `${hunk.id}:${idx}`;
                 const showGhostNote =
@@ -444,8 +536,10 @@ export function HunkCard({
                   <FragmentRow key={idx}>
                     <tr
                       data-line-key={rowKey}
-                      className={`diff-row line-${line.type}${isSelected ? ' line-comment-selected' : ''}${
-                        isSelectionStart ? ' line-comment-anchor' : ''
+                      className={`diff-row line-${line.type}${
+                        isSelected ? ' line-comment-selected' : ''
+                      }${isSelectionStart ? ' line-comment-start' : ''}${
+                        isSelectionEnd ? ' line-comment-end' : ''
                       }`}
                       onMouseEnter={() => {
                         if (target) extendLineSelect(target.side, target.line);
@@ -454,7 +548,7 @@ export function HunkCard({
                       <td className="diff-num">{line.oldLine ?? ''}</td>
                       <td className="diff-num diff-num-action">
                         {line.newLine ?? ''}
-                        {target && (
+                        {target && !isSelected && (
                           <button
                             type="button"
                             className="line-comment-btn"
@@ -483,10 +577,11 @@ export function HunkCard({
                       </td>
                     </tr>
 
-                    {(lineComments.length > 0 || isComposingHere) && (
+                    {(lineExisting.length > 0 || lineComments.length > 0 || isComposingHere) && (
                       <tr className="comment-row">
                         <td colSpan={4}>
                           <div className="comment-row-inner">
+                            {renderExistingComments(lineExisting)}
                             {renderCommentsList(lineComments)}
                             {isComposingHere && composerRange && (
                               <CommentComposer
@@ -550,15 +645,39 @@ export function HunkCard({
                     : null;
 
                 const leftSelected = isLineInRange(activeRange, leftTarget?.side, leftTarget?.line);
+                const leftStart =
+                  activeRange !== null &&
+                  leftTarget !== null &&
+                  activeRange.side === leftTarget.side &&
+                  activeRange.startLine === leftTarget.line;
+                const leftEnd =
+                  activeRange !== null &&
+                  leftTarget !== null &&
+                  activeRange.side === leftTarget.side &&
+                  activeRange.endLine === leftTarget.line;
                 const rightSelected = isLineInRange(
                   activeRange,
                   rightTarget?.side,
                   rightTarget?.line,
                 );
+                const rightStart =
+                  activeRange !== null &&
+                  rightTarget !== null &&
+                  activeRange.side === rightTarget.side &&
+                  activeRange.startLine === rightTarget.line;
+                const rightEnd =
+                  activeRange !== null &&
+                  rightTarget !== null &&
+                  activeRange.side === rightTarget.side &&
+                  activeRange.endLine === rightTarget.line;
 
                 const rowComments = [
                   ...(leftTarget ? commentsByKey.get(`LEFT:${leftTarget.line}`) ?? [] : []),
                   ...(rightTarget ? commentsByKey.get(`RIGHT:${rightTarget.line}`) ?? [] : []),
+                ];
+                const rowExisting = [
+                  ...(leftTarget ? existingByKey.get(`LEFT:${leftTarget.line}`) ?? [] : []),
+                  ...(rightTarget ? existingByKey.get(`RIGHT:${rightTarget.line}`) ?? [] : []),
                 ];
                 const isComposingHere =
                   !dragSelection &&
@@ -576,13 +695,15 @@ export function HunkCard({
                       <td
                         className={`diff-num diff-num-action ${
                           row.left ? `split-cell-${row.left.line.type}` : 'split-empty'
-                        }${leftSelected ? ' line-comment-selected' : ''}`}
+                        }${leftSelected ? ' line-comment-selected' : ''}${
+                          leftStart ? ' line-comment-start' : ''
+                        }${leftEnd ? ' line-comment-end' : ''}`}
                         onMouseEnter={() => {
                           if (leftTarget) extendLineSelect(leftTarget.side, leftTarget.line);
                         }}
                       >
                         {row.left?.line.oldLine ?? ''}
-                        {leftTarget && (
+                        {leftTarget && !leftSelected && (
                           <button
                             type="button"
                             className="line-comment-btn"
@@ -599,7 +720,9 @@ export function HunkCard({
                       <td
                         className={`diff-code split-code ${
                           row.left ? `split-cell-${row.left.line.type}` : 'split-empty'
-                        }${leftSelected ? ' line-comment-selected' : ''}`}
+                        }${leftSelected ? ' line-comment-selected' : ''}${
+                          leftStart ? ' line-comment-start' : ''
+                        }${leftEnd ? ' line-comment-end' : ''}`}
                         onMouseEnter={() => {
                           if (leftTarget) extendLineSelect(leftTarget.side, leftTarget.line);
                         }}
@@ -609,13 +732,15 @@ export function HunkCard({
                       <td
                         className={`diff-num diff-num-action split-divider ${
                           row.right ? `split-cell-${row.right.line.type}` : 'split-empty'
-                        }${rightSelected ? ' line-comment-selected' : ''}`}
+                        }${rightSelected ? ' line-comment-selected' : ''}${
+                          rightStart ? ' line-comment-start' : ''
+                        }${rightEnd ? ' line-comment-end' : ''}`}
                         onMouseEnter={() => {
                           if (rightTarget) extendLineSelect(rightTarget.side, rightTarget.line);
                         }}
                       >
                         {row.right?.line.newLine ?? ''}
-                        {rightTarget && (
+                        {rightTarget && !rightSelected && (
                           <button
                             type="button"
                             className="line-comment-btn"
@@ -632,7 +757,9 @@ export function HunkCard({
                       <td
                         className={`diff-code split-code ${
                           row.right ? `split-cell-${row.right.line.type}` : 'split-empty'
-                        }${rightSelected ? ' line-comment-selected' : ''}`}
+                        }${rightSelected ? ' line-comment-selected' : ''}${
+                          rightStart ? ' line-comment-start' : ''
+                        }${rightEnd ? ' line-comment-end' : ''}`}
                         onMouseEnter={() => {
                           if (rightTarget) extendLineSelect(rightTarget.side, rightTarget.line);
                         }}
@@ -640,10 +767,11 @@ export function HunkCard({
                       />
                     </tr>
 
-                    {(rowComments.length > 0 || isComposingHere) && (
+                    {(rowExisting.length > 0 || rowComments.length > 0 || isComposingHere) && (
                       <tr className="comment-row">
                         <td colSpan={4}>
                           <div className="comment-row-inner">
+                            {renderExistingComments(rowExisting)}
                             {renderCommentsList(rowComments)}
                             {isComposingHere && composerRange && (
                               <CommentComposer

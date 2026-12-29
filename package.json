@@ -1,10 +1,10 @@
 {
-  "name": "pr-lens",
+  "name": "pr-chapter",
   "version": "0.1.0",
   "description": "Local semantic PR review CLI and web viewer that groups diffs by feature flow",
   "type": "module",
   "bin": {
-    "pr-lens": "./dist/cli/index.js"
+    "pr-chapter": "./dist/cli/index.js"
   },
   "scripts": {
     "dev:web": "vite",
@@ -20,7 +20,9 @@
     "highlight.js": "^11.11.1",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

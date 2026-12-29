@@ -12,7 +12,7 @@ interface CliArgs {
   head?: string;
   staged: boolean;
   noCache: boolean;
-  ai: 'auto' | 'claude' | 'gemini' | 'codex' | 'none';
+  ai: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
   demo: boolean;
   port: number;
   open: boolean;
@@ -42,7 +42,14 @@ function parseArgs(argv: string[]): CliArgs {
     else if (token === '--head' && argv[i + 1]) args.head = argv[++i];
     else if (token === '--ai' && argv[i + 1]) {
       const val = argv[++i];
-      if (val === 'auto' || val === 'claude' || val === 'gemini' || val === 'codex' || val === 'none') {
+      if (
+        val === 'auto' ||
+        val === 'agy' ||
+        val === 'claude' ||
+        val === 'gemini' ||
+        val === 'codex' ||
+        val === 'none'
+      ) {
         args.ai = val;
       }
     } else if (token === '--port' && argv[i + 1]) {
@@ -54,17 +61,17 @@ function parseArgs(argv: string[]): CliArgs {
 }
 
 function printHelp(): void {
-  console.log(`pr-lens — 로컬 시맨틱 PR 리뷰 뷰어
+  console.log(`pr-chapter — 로컬 시맨틱 PR 리뷰 뷰어
 
 사용법:
-  pr-lens                         현재 git 저장소의 로컬 diff 분석
-  pr-lens --pr <번호|URL>          gh CLI로 GitHub PR 불러오기
-  pr-lens --base main --head HEAD 특정 브랜치 범위 비교
-  pr-lens --staged                스테이징된 변경 내역만 분석
-  pr-lens --demo                  샘플 PR 데모 데이터로 바로 열기
+  pr-chapter                         현재 git 저장소의 로컬 diff 분석
+  pr-chapter --pr <번호|URL>          gh CLI로 GitHub PR 불러오기
+  pr-chapter --base main --head HEAD 특정 브랜치 범위 비교
+  pr-chapter --staged                스테이징된 변경 내역만 분석
+  pr-chapter --demo                  샘플 PR 데모 데이터로 바로 열기
 
 옵션:
-  --ai <auto|claude|gemini|codex|none>  기능 묶기/요약에 사용할 로컬 AI CLI (기본: auto)
+  --ai <auto|agy|claude|gemini|codex|none>  기능 묶기/요약에 사용할 로컬 AI CLI (기본: auto)
   --no-cache                            로컬 캐시를 무시하고 다시 분석
   --port <번호>                         로컬 서버 포트 (기본: 4173)
   --no-open                             브라우저 자동 열기 끄기
@@ -131,7 +138,7 @@ async function main(): Promise<void> {
         });
       }
     } catch {
-      console.log('git 저장소가 아니어서 샘플 데모 PR로 엽니다. (실제 저장소에서 pr-lens를 실행하세요)');
+      console.log('git 저장소가 아니어서 샘플 데모 PR로 엽니다. (실제 저장소에서 pr-chapter를 실행하세요)');
       session = await createDemoSession();
     }
   }
@@ -143,7 +150,7 @@ async function main(): Promise<void> {
   });
 
   console.log('');
-  console.log(`pr-lens 실행됨: ${url}`);
+  console.log(`pr-chapter 실행됨: ${url}`);
   console.log(
     `  PR: ${session.meta.title} (${session.coverage.mappedHunks}/${session.coverage.totalHunks} hunks 매핑, ${session.engineLabel})`,
   );
@@ -155,6 +162,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('pr-lens 실행 오류:', err instanceof Error ? err.message : err);
+  console.error('pr-chapter 실행 오류:', err instanceof Error ? err.message : err);
   process.exit(1);
 });

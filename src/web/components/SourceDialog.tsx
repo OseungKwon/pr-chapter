@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
-import type { ReviewSession } from '../../shared/types';
+import type { PrListItem, ReviewSession } from '../../shared/types';
 import { CustomSelect } from './CustomSelect';
 
 interface SourceDialogProps {
@@ -11,20 +11,53 @@ interface SourceDialogProps {
     source: 'current' | 'pr' | 'git' | 'demo';
     prRef?: string;
     base?: string;
-    engine: 'auto' | 'claude' | 'gemini' | 'codex' | 'none';
+    engine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
     noCache: boolean;
   }) => Promise<void>;
 }
 
 export function SourceDialog({ open, session, onClose, onApply }: SourceDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [source, setSource] = useState<'current' | 'pr' | 'git' | 'demo'>('current');
+  const [source, setSource] = useState<'current' | 'pr' | 'git' | 'demo'>('pr');
   const [prRef, setPrRef] = useState('');
   const [base, setBase] = useState('');
-  const [engine, setEngine] = useState<'auto' | 'claude' | 'gemini' | 'codex' | 'none'>('auto');
+  const [engine, setEngine] = useState<'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none'>('auto');
   const [noCache, setNoCache] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [prFilter, setPrFilter] = useState<'all' | 'review-requested'>('review-requested');
+  const [prList, setPrList] = useState<PrListItem[]>([]);
+  const [prListLoading, setPrListLoading] = useState(false);
+  const [prListError, setPrListError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || source !== 'pr') return;
+    let active = true;
+    setPrListLoading(true);
+    setPrListError(null);
+    fetch(`/api/prs?filter=${prFilter}`)
+      .then(async (res) => {
+        const data = (await res.json()) as { prs?: PrListItem[]; error?: string };
+        if (!res.ok) throw new Error(data.error ?? 'PR 목록을 불러오지 못했습니다.');
+        return data.prs ?? [];
+      })
+      .then((list) => {
+        if (active) setPrList(list);
+      })
+      .catch((err) => {
+        if (active) {
+          setPrList([]);
+          setPrListError(err instanceof Error ? err.message : 'PR 목록 조회 실패');
+        }
+      })
+      .finally(() => {
+        if (active) setPrListLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, source, prFilter]);
 
   useEffect(() => {
     const el = dialogRef.current;
@@ -37,21 +70,25 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
     }
   }, [open]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    setError(null);
-    try {
-      await onApply({ source, prRef, base, engine, noCache });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '요청을 처리하지 못했습니다.');
-    } finally {
-      setSubmitting(false);
+  useEffect(() => {
+    if (!submitting) {
+      setElapsedSec(0);
+      return;
     }
+    const timer = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [submitting]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const payload = { source, prRef, base, engine, noCache };
+    onClose();
+    void onApply(payload);
   };
 
-  const has = (bin: 'claude' | 'gemini' | 'codex') => session.availableCliEngines.includes(bin);
+  const has = (bin: 'agy' | 'claude' | 'gemini' | 'codex') =>
+    session.availableCliEngines.includes(bin);
 
   return (
     <dialog
@@ -94,11 +131,57 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
             <input
               id="pr-ref-input"
               type="text"
-              placeholder="예: 418 또는 https://github.com/org/repo/pull/418"
+              placeholder="예: 418 또는 아래 목록에서 선택"
               value={prRef}
               onChange={(e) => setPrRef(e.target.value)}
               required
             />
+
+            <div className="pr-picker">
+              <div className="pr-picker-tabs">
+                <button
+                  type="button"
+                  className={`pr-picker-tab${prFilter === 'review-requested' ? ' active' : ''}`}
+                  onClick={() => setPrFilter('review-requested')}
+                >
+                  리뷰 요청됨
+                </button>
+                <button
+                  type="button"
+                  className={`pr-picker-tab${prFilter === 'all' ? ' active' : ''}`}
+                  onClick={() => setPrFilter('all')}
+                >
+                  전체 열린 PR
+                </button>
+              </div>
+              {prListLoading ? (
+                <div className="pr-picker-note">목록 불러오는 중...</div>
+              ) : prListError ? (
+                <div className="pr-picker-note">{prListError}</div>
+              ) : prList.length === 0 ? (
+                <div className="pr-picker-note">해당 조건의 열린 PR이 없습니다.</div>
+              ) : (
+                <ul className="pr-picker-list">
+                  {prList.map((item) => (
+                    <li key={item.number}>
+                      <button
+                        type="button"
+                        className={`pr-picker-item${prRef === String(item.number) ? ' active' : ''}`}
+                        onClick={() => setPrRef(String(item.number))}
+                      >
+                        <span className="pr-picker-title">
+                          #{item.number} {item.title}
+                        </span>
+                        <span className="pr-picker-meta">
+                          {item.author} · {item.headRefName}
+                          {item.isDraft ? ' · Draft' : ''}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         )}
 
@@ -127,6 +210,11 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
                   {
                     value: 'auto',
                     label: `자동 선택 (${session.availableCliEngines.join(', ') || '규칙 기반'})`,
+                  },
+                  {
+                    value: 'agy',
+                    label: has('agy') ? 'Antigravity CLI (agy)' : 'Antigravity CLI (미설치)',
+                    disabled: !has('agy'),
                   },
                   {
                     value: 'claude',
@@ -169,8 +257,12 @@ export function SourceDialog({ open, session, onClose, onApply }: SourceDialogPr
             취소
           </button>
           <button type="submit" className="btn btn-primary" disabled={submitting}>
-            <RefreshCw size={13} strokeWidth={2} />
-            <span>{submitting ? '분석 중...' : '적용'}</span>
+            <RefreshCw size={13} strokeWidth={2} className={submitting ? 'spin' : undefined} />
+            <span>
+              {submitting
+                ? `${engine === 'none' ? '규칙 기반 분류' : engine === 'auto' ? 'AI 분석' : `${engine} 분석`} 중 · ${elapsedSec}s`
+                : '적용'}
+            </span>
           </button>
         </div>
       </form>

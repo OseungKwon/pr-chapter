@@ -1,14 +1,20 @@
 import type { InlineCommentDraft, ThemeId, ViewMode } from '../../shared/types';
 
-const THEME_KEY = 'pr-lens:theme';
-const VIEW_MODE_KEY = 'pr-lens:view-mode';
-const REVIEWED_PREFIX = 'pr-lens:reviewed:';
-const COMMENTS_PREFIX = 'pr-lens:comments:';
+const THEME_KEY = 'pr-chapter:theme';
+const VIEW_MODE_KEY = 'pr-chapter:view-mode';
+const REVIEWED_PREFIX = 'pr-chapter:reviewed:';
+const COMMENTS_PREFIX = 'pr-chapter:comments:';
 
 export function loadSavedTheme(): ThemeId {
   try {
     const val = localStorage.getItem(THEME_KEY);
-    if (val === 'one-dark' || val === 'github-dimmed' || val === 'github-dark') {
+    if (
+      val === 'one-dark' ||
+      val === 'github-dimmed' ||
+      val === 'github-dark' ||
+      val === 'github-light' ||
+      val === 'one-light'
+    ) {
       return val;
     }
   } catch {

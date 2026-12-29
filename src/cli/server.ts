@@ -9,6 +9,16 @@ import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
 import { buildReviewSession } from './aiGrouper.js';
 import { readFileContextLines } from './fileContext.js';
 import { submitPrReview } from './reviewSubmitter.js';
+import { writeSeenSnapshot } from './cacheStore.js';
+import {
+  fetchPrStatus,
+  fetchPrThreads,
+  listOpenPrs,
+  mergePr,
+  replyToPrThread,
+  setPrThreadResolved,
+} from './githubActions.js';
+import type { MergeMethod } from '../shared/types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -87,6 +97,132 @@ export async function startViewerServer(
       return;
     }
 
+    if (reqUrl.pathname === '/api/delta/mark-seen' && req.method === 'POST') {
+      try {
+        const prKey = currentSession.meta.prNumber
+          ? `pr-${currentSession.meta.prNumber}`
+          : currentSession.meta.headRef ?? currentSession.meta.title;
+        const snapshot = await writeSeenSnapshot(
+          options.cwd,
+          prKey,
+          Object.values(currentSession.hunks),
+          currentSession.headSha,
+        );
+        currentSession = {
+          ...currentSession,
+          delta: {
+            previousSha: snapshot.headSha,
+            previousSeenAt: snapshot.seenAt,
+            changedHunkIds: [],
+          },
+        };
+        sendJson(res, 200, currentSession);
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : '기준점 저장에 실패했습니다.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/prs' && req.method === 'GET') {
+      try {
+        const filter =
+          reqUrl.searchParams.get('filter') === 'review-requested' ? 'review-requested' : 'all';
+        const prs = await listOpenPrs(options.cwd, filter);
+        sendJson(res, 200, { prs });
+      } catch (err) {
+        sendJson(res, 400, {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'gh CLI로 PR 목록을 불러오지 못했습니다. gh auth login 상태를 확인하세요.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/pr/threads' && req.method === 'GET') {
+      try {
+        const threads = await fetchPrThreads(currentSession, options.cwd);
+        sendJson(res, 200, { threads });
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : '기존 리뷰 스레드를 불러오지 못했습니다.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/pr/threads/reply' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const threadId = typeof body.threadId === 'string' ? body.threadId : '';
+        const text = typeof body.body === 'string' ? body.body.trim() : '';
+        if (!threadId || !text) {
+          sendJson(res, 400, { error: 'threadId와 답글 내용이 필요합니다.' });
+          return;
+        }
+        await replyToPrThread(threadId, text, options.cwd);
+        const threads = await fetchPrThreads(currentSession, options.cwd);
+        sendJson(res, 200, { threads });
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : '답글 등록에 실패했습니다.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/pr/threads/resolve' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const threadId = typeof body.threadId === 'string' ? body.threadId : '';
+        const resolved = Boolean(body.resolved);
+        if (!threadId) {
+          sendJson(res, 400, { error: 'threadId가 필요합니다.' });
+          return;
+        }
+        await setPrThreadResolved(threadId, resolved, options.cwd);
+        const threads = await fetchPrThreads(currentSession, options.cwd);
+        sendJson(res, 200, { threads });
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : '스레드 상태 변경에 실패했습니다.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/pr/status' && req.method === 'GET') {
+      try {
+        const status = await fetchPrStatus(currentSession, options.cwd);
+        sendJson(res, 200, status);
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : 'PR 상태와 체크 정보를 불러오지 못했습니다.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/pr/merge' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const rawMethod = body.method;
+        const method: MergeMethod =
+          rawMethod === 'squash' || rawMethod === 'rebase' ? rawMethod : 'merge';
+        const deleteBranch = Boolean(body.deleteBranch);
+        const result = await mergePr(currentSession, method, deleteBranch, options.cwd);
+        sendJson(res, 200, { ok: true, output: result.output });
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : 'PR 머지에 실패했습니다.',
+        });
+      }
+      return;
+    }
+
     if (reqUrl.pathname === '/api/review/submit' && req.method === 'POST') {
       try {
         const body = (await readJsonBody(req)) as unknown as SubmitReviewRequest;
@@ -112,7 +248,8 @@ export async function startViewerServer(
       try {
         const body = await readJsonBody(req);
         const source = (body.source as string | undefined) ?? 'current';
-        const engine = (body.engine as 'auto' | 'claude' | 'gemini' | 'codex' | 'none') ?? 'auto';
+        const engine =
+          (body.engine as 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none') ?? 'auto';
         const noCache = Boolean(body.noCache);
 
         if (source === 'demo') {

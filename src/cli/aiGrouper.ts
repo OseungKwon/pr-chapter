@@ -10,8 +10,17 @@ import type {
   PrSourceMeta,
   ReviewSession,
 } from '../shared/types.js';
-import { computeDiffHash, readCachedSession, writeCachedSession } from './cacheStore.js';
+import {
+  computeDiffHash,
+  computeHunkFingerprint,
+  readCachedSession,
+  readSeenSnapshot,
+  writeCachedSession,
+} from './cacheStore.js';
 import { buildSymbolGraph } from './symbolGraph.js';
+import { attachExternalCallers } from './blastRadius.js';
+import { attachRiskSignals } from './riskSignals.js';
+import { fetchExistingPrComments } from './prComments.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -25,6 +34,7 @@ const LAYER_ORDER: Record<HunkLayer, number> = {
 };
 
 const ENGINE_LABELS: Record<AiEngineId, string> = {
+  agy: 'Antigravity CLI (agy) · 로컬 분석',
   claude: 'Claude CLI · 로컬 분석',
   gemini: 'Gemini CLI · 로컬 분석',
   codex: 'Codex CLI · 로컬 분석',
@@ -32,8 +42,8 @@ const ENGINE_LABELS: Record<AiEngineId, string> = {
   demo: '합성 데모 PR (샘플)',
 };
 
-export async function detectAvailableCliEngines(): Promise<Array<'claude' | 'gemini' | 'codex'>> {
-  const candidates: Array<'claude' | 'gemini' | 'codex'> = ['claude', 'gemini', 'codex'];
+export async function detectAvailableCliEngines(): Promise<Array<'agy' | 'claude' | 'gemini' | 'codex'>> {
+  const candidates: Array<'agy' | 'claude' | 'gemini' | 'codex'> = ['agy', 'claude', 'codex', 'gemini'];
   const checks = await Promise.all(
     candidates.map(async (bin) => {
       try {
@@ -44,7 +54,7 @@ export async function detectAvailableCliEngines(): Promise<Array<'claude' | 'gem
       }
     }),
   );
-  return checks.filter((b): b is 'claude' | 'gemini' | 'codex' => b !== null);
+  return checks.filter((b): b is 'agy' | 'claude' | 'gemini' | 'codex' => b !== null);
 }
 
 function sampleDiffPreview(h: DiffHunk): string {
@@ -121,38 +131,69 @@ function buildPrompt(
   ].join('\n');
 }
 
+function formatCliError(stderr: string, stdout: string, code: number | null, engine: string): string {
+  const source = stderr.trim() || stdout.trim();
+  const meaningful = source
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        !line.startsWith('Warning:') &&
+        !line.startsWith('Ripgrep is not available') &&
+        !line.includes('is overriding the built-in skill'),
+    );
+  const summary =
+    meaningful.length > 0
+      ? meaningful.slice(-4).join(' | ').slice(0, 260)
+      : source.replace(/\s+/g, ' ').slice(-260);
+  return `${engine} CLI exited with ${code}${summary ? `: ${summary}` : ''}`;
+}
+
 function runCliSubprocess(
-  engine: 'claude' | 'gemini' | 'codex',
+  engine: 'agy' | 'claude' | 'gemini' | 'codex',
   prompt: string,
   cwd: string,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    const useStdin = engine === 'claude' || engine === 'codex';
     let args: string[];
-    if (engine === 'claude') {
-      args = ['-p', prompt, '--output-format', 'text'];
+    if (engine === 'agy') {
+      args = ['-p', prompt, '--output-format', 'text', '--print-timeout', '90s'];
+    } else if (engine === 'claude') {
+      args = ['-p', '--output-format', 'text'];
     } else if (engine === 'gemini') {
-      args = ['-p', prompt];
+      args = ['-p', prompt, '-o', 'text'];
     } else {
-      args = ['exec', prompt];
+      args = ['exec', '-'];
     }
 
     const child = spawn(engine, args, {
       cwd,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: process.env,
+      stdio: [useStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        TERM: process.env.TERM && process.env.TERM !== 'dumb' ? process.env.TERM : 'xterm-256color',
+      },
     });
+
+    if (useStdin) {
+      child.stdin?.write(prompt);
+      child.stdin?.end();
+    }
 
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
-      reject(new Error(`${engine} CLI timed out after 45s`));
-    }, 45_000);
+      reject(new Error(`${engine} CLI timed out after 90s`));
+    }, 90_000);
 
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       stdout += chunk.toString('utf8');
     });
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       stderr += chunk.toString('utf8');
     });
     child.on('error', (err) => {
@@ -164,7 +205,7 @@ function runCliSubprocess(
       if (code === 0 && stdout.trim()) {
         resolve(stdout);
       } else {
-        reject(new Error(`${engine} CLI exited with ${code}: ${stderr.slice(0, 300)}`));
+        reject(new Error(formatCliError(stderr, stdout, code, engine)));
       }
     });
   });
@@ -354,7 +395,7 @@ export function enforceCompleteMapping(
 export async function buildReviewSession(params: {
   hunks: DiffHunk[];
   meta: PrSourceMeta;
-  preferredEngine: 'auto' | 'claude' | 'gemini' | 'codex' | 'none';
+  preferredEngine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
   cwd: string;
   headSha?: string;
   noCache?: boolean;
@@ -362,14 +403,40 @@ export async function buildReviewSession(params: {
   const { hunks, meta, preferredEngine, cwd, headSha, noCache } = params;
   const availableCliEngines = await detectAvailableCliEngines();
   const symbolGraph = buildSymbolGraph(hunks);
-  const enrichedHunks = hunks.map((h) => ({
+  const withSymbols = hunks.map((h) => ({
     ...h,
     symbols: symbolGraph.hunkSymbols.get(h.id) ?? h.symbols,
   }));
+  const enrichedHunks = await attachExternalCallers(withSymbols, cwd);
   const nonNoiseHunks = enrichedHunks.filter((h) => !h.isNoise);
   const diffHash = computeDiffHash(enrichedHunks);
 
-  const targetCli: 'claude' | 'gemini' | 'codex' | null =
+  let repoRoot: string | undefined;
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd });
+    repoRoot = stdout.trim() || undefined;
+  } catch {
+    repoRoot = cwd;
+  }
+
+  const existingComments =
+    meta.kind === 'github-pr' && meta.prNumber
+      ? await fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl)
+      : undefined;
+
+  const prKey = meta.prNumber ? `pr-${meta.prNumber}` : meta.headRef ?? meta.title;
+  const prevSeen = await readSeenSnapshot(cwd, prKey);
+  const delta = prevSeen
+    ? {
+        previousSha: prevSeen.headSha,
+        previousSeenAt: prevSeen.seenAt,
+        changedHunkIds: enrichedHunks
+          .filter((h) => !prevSeen.hunkFingerprints.includes(computeHunkFingerprint(h)))
+          .map((h) => h.id),
+      }
+    : undefined;
+
+  const targetCli: 'agy' | 'claude' | 'gemini' | 'codex' | null =
     preferredEngine === 'none'
       ? null
       : preferredEngine === 'auto'
@@ -383,11 +450,19 @@ export async function buildReviewSession(params: {
   if (!noCache && enrichedHunks.length > 0) {
     const cachedSession = await readCachedSession(cwd, diffHash, cacheEngineKey);
     if (cachedSession) {
+      const mergedHunks: Record<string, DiffHunk> = {};
+      for (const h of enrichedHunks) mergedHunks[h.id] = h;
+      const groupsWithRisk = attachRiskSignals(cachedSession.groups, mergedHunks);
       return {
         ...cachedSession,
         meta,
+        repoRoot,
         headSha: headSha ?? cachedSession.headSha,
         availableCliEngines,
+        hunks: mergedHunks,
+        groups: groupsWithRisk,
+        existingComments,
+        delta,
         cached: true,
       };
     }
@@ -396,6 +471,7 @@ export async function buildReviewSession(params: {
   let chosenEngine: AiEngineId = 'heuristic';
   let groups: FeatureGroup[] = [];
   let symbolNotes: Record<string, string> | undefined;
+  let aiFallbackReason: string | undefined;
 
   if (targetCli && nonNoiseHunks.length > 0) {
     try {
@@ -427,9 +503,17 @@ export async function buildReviewSession(params: {
           }
           if (Object.keys(cleaned).length > 0) symbolNotes = cleaned;
         }
+      } else {
+        aiFallbackReason = `${targetCli} 응답 JSON 파싱 실패`;
       }
-    } catch {
-      // Fallback cleanly to heuristic grouping
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('timed out')) {
+        aiFallbackReason = `${targetCli} CLI 응답 시간 초과 (45s)`;
+      } else {
+        const short = msg.replace(/\s+/g, ' ').trim().slice(0, 90);
+        aiFallbackReason = short ? `${targetCli} CLI 실패: ${short}` : `${targetCli} CLI 실행 실패`;
+      }
     }
   }
 
@@ -438,15 +522,18 @@ export async function buildReviewSession(params: {
     groups = groupHeuristically(nonNoiseHunks);
   }
 
-  const { groups: finalGroups, coverage } = enforceCompleteMapping(groups, enrichedHunks);
+  const { groups: mappedGroups, coverage } = enforceCompleteMapping(groups, enrichedHunks);
   const hunkRecord: Record<string, DiffHunk> = {};
   for (const h of enrichedHunks) hunkRecord[h.id] = h;
+  const finalGroups = attachRiskSignals(mappedGroups, hunkRecord);
 
   const session: ReviewSession = {
     id: crypto.randomBytes(6).toString('hex'),
     diffHash,
     cached: false,
+    aiFallbackReason,
     headSha,
+    repoRoot,
     generatedAt: new Date().toISOString(),
     engine: chosenEngine,
     engineLabel: ENGINE_LABELS[chosenEngine],
@@ -456,6 +543,8 @@ export async function buildReviewSession(params: {
     groups: finalGroups,
     hunks: hunkRecord,
     symbolNotes,
+    existingComments,
+    delta,
   };
 
   if (enrichedHunks.length > 0) {

@@ -28,7 +28,7 @@ export function computeDiffHash(hunks: DiffHunk[]): string {
 
 function getRepoCacheDir(cwd: string): string {
   const repoHash = crypto.createHash('sha256').update(cwd).digest('hex').slice(0, 12);
-  return path.join(os.homedir(), '.cache', 'pr-lens', repoHash);
+  return path.join(os.homedir(), '.cache', 'pr-chapter', repoHash);
 }
 
 function getCacheFilePath(cwd: string, diffHash: string, engineKey: string): string {
@@ -99,4 +99,50 @@ async function pruneOldCacheFiles(dir: string): Promise<void> {
   } catch {
     // ignore cleanup failures
   }
+}
+
+export interface SeenSnapshot {
+  headSha?: string;
+  seenAt: string;
+  hunkFingerprints: string[];
+}
+
+export function computeHunkFingerprint(h: DiffHunk): string {
+  const body = h.lines
+    .filter((l) => l.type !== 'context')
+    .map((l) => `${l.type}:${l.content}`)
+    .join('\n');
+  const hash = crypto.createHash('sha256').update(`${h.filePath}|${body}`).digest('hex').slice(0, 12);
+  return `${h.filePath}:${hash}`;
+}
+
+function getDeltaFilePath(cwd: string, prKey: string): string {
+  const safeKey = prKey.replace(/[^a-z0-9_-]/gi, '_').slice(0, 48);
+  return path.join(getRepoCacheDir(cwd), `delta-${safeKey}.json`);
+}
+
+export async function readSeenSnapshot(cwd: string, prKey: string): Promise<SeenSnapshot | null> {
+  try {
+    const raw = await fs.readFile(getDeltaFilePath(cwd, prKey), 'utf8');
+    return JSON.parse(raw) as SeenSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeSeenSnapshot(
+  cwd: string,
+  prKey: string,
+  hunks: DiffHunk[],
+  headSha?: string,
+): Promise<SeenSnapshot> {
+  const dir = getRepoCacheDir(cwd);
+  const snapshot: SeenSnapshot = {
+    headSha,
+    seenAt: new Date().toISOString(),
+    hunkFingerprints: hunks.map(computeHunkFingerprint),
+  };
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(getDeltaFilePath(cwd, prKey), JSON.stringify(snapshot), 'utf8');
+  return snapshot;
 }

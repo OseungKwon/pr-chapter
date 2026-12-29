@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MessageSquarePlus } from 'lucide-react';
 import type { CommentSide } from '../../shared/types';
+import { MarkdownBody } from './MarkdownBody';
 
 interface CommentComposerProps {
   filePath: string;
@@ -22,11 +23,14 @@ export function CommentComposer({
   onCancel,
 }: CommentComposerProps) {
   const [body, setBody] = useState(initialBody);
+  const [tab, setTab] = useState<'write' | 'preview'>('write');
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    textareaRef.current?.focus();
-  }, []);
+    if (tab === 'write') {
+      textareaRef.current?.focus();
+    }
+  }, [tab]);
 
   const hasRange = startLine !== undefined && startLine !== line;
   const lineCount = hasRange ? Math.abs(line - startLine) + 1 : 1;
@@ -41,31 +45,66 @@ export function CommentComposer({
 
   return (
     <div className="comment-composer">
-      <div className="comment-composer-meta">
-        <MessageSquarePlus size={13} strokeWidth={1.75} />
-        <span>
-          {filePath}:{rangeLabel} · {sideLabel}
-        </span>
+      <div className="comment-composer-top">
+        <div className="comment-composer-meta">
+          <MessageSquarePlus size={13} strokeWidth={1.75} />
+          <span>
+            {filePath}:{rangeLabel} · {sideLabel}
+          </span>
+        </div>
+
+        <div className="composer-tabs" role="tablist" aria-label="코멘트 편집 모드">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'write'}
+            className={`composer-tab${tab === 'write' ? ' active' : ''}`}
+            onClick={() => setTab('write')}
+          >
+            작성
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'preview'}
+            className={`composer-tab${tab === 'preview' ? ' active' : ''}`}
+            onClick={() => setTab('preview')}
+          >
+            미리보기
+          </button>
+        </div>
       </div>
-      <textarea
-        ref={textareaRef}
-        className="comment-textarea"
-        rows={3}
-        placeholder="리뷰 코멘트 입력 (⌘↵ 저장, Esc 취소)"
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-            e.preventDefault();
-            submit();
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            onCancel();
-          }
-        }}
-      />
+
+      {tab === 'write' ? (
+        <textarea
+          ref={textareaRef}
+          className="comment-textarea"
+          rows={4}
+          placeholder="Markdown 지원: ```ts 코드 블록, 표, 체크리스트, ![설명](URL) (Cmd+Enter 저장, Esc 취소)"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault();
+              submit();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              onCancel();
+            }
+          }}
+        />
+      ) : (
+        <div className="composer-preview">
+          {body.trim() ? (
+            <MarkdownBody content={body} />
+          ) : (
+            <span className="composer-preview-empty">미리 볼 내용이 없습니다.</span>
+          )}
+        </div>
+      )}
+
       <div className="comment-composer-actions">
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
+        <button type="button" className="btn" onClick={onCancel}>
           취소
         </button>
         <button

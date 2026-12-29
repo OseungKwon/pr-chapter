@@ -27,6 +27,7 @@ import { CollapsibleDrawer } from './components/CollapsibleDrawer';
 import { SourceDialog } from './components/SourceDialog';
 import { CommandPalette } from './components/CommandPalette';
 import { ReviewSubmitDialog } from './components/ReviewSubmitDialog';
+import { PrStatusDialog } from './components/PrStatusDialog';
 
 export function App() {
   const [session, setSession] = useState<ReviewSession | null>(null);
@@ -41,8 +42,29 @@ export function App() {
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
+  const [prStatusOpen, setPrStatusOpen] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const [deltaOnly, setDeltaOnly] = useState(false);
+  const [analyzingEngine, setAnalyzingEngine] = useState<string | null>(null);
+  const [analyzingSec, setAnalyzingSec] = useState(0);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const lastAnalyzeRef = useRef<{
+    source: 'current' | 'pr' | 'git' | 'demo';
+    prRef?: string;
+    base?: string;
+    engine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
+    noCache: boolean;
+  } | null>(null);
   const readingScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!analyzingEngine) {
+      setAnalyzingSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => setAnalyzingSec((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [analyzingEngine]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -59,6 +81,7 @@ export function App() {
     setActiveGroupId(firstId);
     setSelectedLayer('all');
     setTestsOpen(false);
+    setDeltaOnly(false);
     setReviewedIds(loadReviewedGroups(next.id));
     setComments(loadComments(next.diffHash || next.id));
   }, []);
@@ -280,24 +303,65 @@ export function App() {
     handleToggleReviewed,
   ]);
 
+  const handleMarkDeltaSeen = async () => {
+    const res = await fetch('/api/delta/mark-seen', { method: 'POST' });
+    if (!res.ok) return;
+    const next = (await res.json()) as ReviewSession;
+    setSession(next);
+    setDeltaOnly(false);
+  };
+
   const handleReanalyze = async (payload: {
     source: 'current' | 'pr' | 'git' | 'demo';
     prRef?: string;
     base?: string;
-    engine: 'auto' | 'claude' | 'gemini' | 'codex' | 'none';
+    engine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
     noCache: boolean;
   }) => {
-    const res = await fetch('/api/reanalyze', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = (await res.json()) as ReviewSession & { error?: string };
-    if (!res.ok) {
-      throw new Error(data.error ?? '재분석에 실패했습니다.');
+    lastAnalyzeRef.current = payload;
+    setAnalyzeError(null);
+    const labelMap: Record<string, string> = {
+      auto: 'AI 분석 중',
+      agy: 'Antigravity CLI 분석 중',
+      claude: 'Claude CLI 분석 중',
+      gemini: 'Gemini CLI 분석 중',
+      codex: 'Codex CLI 분석 중',
+      none: '규칙 기반 분류 중',
+    };
+    setAnalyzingEngine(
+      payload.source === 'demo' ? '샘플 PR 불러오는 중' : labelMap[payload.engine] ?? '분석 중',
+    );
+    try {
+      const res = await fetch('/api/reanalyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as ReviewSession & { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error ?? '재분석에 실패했습니다.');
+      }
+      applySession(data);
+    } catch (err) {
+      setAnalyzeError(err instanceof Error ? err.message : '재분석에 실패했습니다.');
+    } finally {
+      setAnalyzingEngine(null);
     }
-    applySession(data);
   };
+
+  const handleRetryAi = () => {
+    const prev = lastAnalyzeRef.current;
+    void handleReanalyze({
+      source: 'current',
+      engine: prev?.engine ?? 'auto',
+      noCache: true,
+    });
+  };
+
+  const deltaHunkSet = useMemo(
+    () => new Set(session?.delta?.changedHunkIds ?? []),
+    [session],
+  );
 
   if (loadError) {
     return (
@@ -326,10 +390,19 @@ export function App() {
   const testHunks = resolveHunks(activeGroup.testHunkIds);
   const noiseHunks = resolveHunks(activeGroup.noiseHunkIds);
 
-  const visibleLogicHunks =
-    selectedLayer === 'all'
-      ? logicHunks
-      : logicHunks.filter((h) => h.layer === selectedLayer);
+  const visibleLogicHunks = logicHunks.filter((h) => {
+    if (selectedLayer !== 'all' && h.layer !== selectedLayer) return false;
+    if (deltaOnly && !deltaHunkSet.has(h.id)) return false;
+    return true;
+  });
+
+  const visibleNoiseHunks = deltaOnly
+    ? noiseHunks.filter((h) => deltaHunkSet.has(h.id))
+    : noiseHunks;
+
+  const visibleTestHunks = deltaOnly
+    ? testHunks.filter((h) => deltaHunkSet.has(h.id))
+    : testHunks;
 
   const handleJumpToTests = () => {
     setTestsOpen(true);
@@ -359,6 +432,8 @@ export function App() {
         mobileOpen={mobileRailOpen}
         onSelectGroup={handleSelectGroup}
         onCloseMobile={() => setMobileRailOpen(false)}
+        onRetryAi={handleRetryAi}
+        onOpenSourceDialog={() => setSourceDialogOpen(true)}
       />
 
       <div className="main-pane">
@@ -367,19 +442,42 @@ export function App() {
           theme={theme}
           viewMode={viewMode}
           commentCount={comments.length}
+          deltaCount={deltaHunkSet.size}
+          deltaOnly={deltaOnly}
           activeGroupReviewed={reviewedIds.has(activeGroup.id)}
           isFeatureGroup={activeGroup.kind === 'feature'}
+          analyzingLabel={analyzingEngine ? `${analyzingEngine} · ${analyzingSec}s` : null}
           onChangeTheme={setTheme}
           onChangeViewMode={setViewMode}
+          onToggleDeltaOnly={() => setDeltaOnly((v) => !v)}
+          onMarkDeltaSeen={handleMarkDeltaSeen}
           onToggleReviewed={handleToggleReviewed}
           onOpenSourceDialog={() => setSourceDialogOpen(true)}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenSubmitDialog={() => setSubmitDialogOpen(true)}
+          onOpenPrStatusDialog={() => setPrStatusOpen(true)}
           onToggleMobileRail={() => setMobileRailOpen((v) => !v)}
         />
 
         <main className="reading-scroll" ref={readingScrollRef}>
           <div className="reading-inner">
+            {analyzeError && (
+              <div className="error-banner inline-error-bar" role="alert">
+                <span>{analyzeError}</span>
+                <div className="inline-error-actions">
+                  <button type="button" className="rail-inline-btn" onClick={handleRetryAi}>
+                    재시도
+                  </button>
+                  <button
+                    type="button"
+                    className="rail-inline-btn muted"
+                    onClick={() => setAnalyzeError(null)}
+                  >
+                    닫기
+                  </button>
+                </div>
+              </div>
+            )}
             <FeatureBrief
               group={activeGroup}
               logicHunks={logicHunks}
@@ -390,14 +488,19 @@ export function App() {
             />
 
             {activeGroup.kind === 'noise' ? (
-              noiseHunks.length > 0 ? (
-                noiseHunks.map((h) => (
+              visibleNoiseHunks.length > 0 ? (
+                visibleNoiseHunks.map((h) => (
                   <HunkCard
                     key={h.id}
                     hunk={h}
                     viewMode={viewMode}
                     comments={comments.filter((c) => c.hunkId === h.id)}
+                    existingComments={(session.existingComments ?? []).filter(
+                      (c) => c.filePath === h.filePath,
+                    )}
                     symbolNotes={session.symbolNotes}
+                    repoRoot={session.repoRoot}
+                    isDeltaChanged={deltaHunkSet.has(h.id)}
                     onAddComment={handleAddComment}
                     onUpdateComment={handleUpdateComment}
                     onDeleteComment={handleDeleteComment}
@@ -405,7 +508,11 @@ export function App() {
                   />
                 ))
               ) : (
-                <div className="empty-state">분리된 노이즈 변경이 없습니다.</div>
+                <div className="empty-state">
+                  {deltaOnly
+                    ? '이전 리뷰 이후 새로 변경된 노이즈 블록이 없습니다.'
+                    : '분리된 노이즈 변경이 없습니다.'}
+                </div>
               )
             ) : (
               <>
@@ -416,7 +523,12 @@ export function App() {
                       hunk={h}
                       viewMode={viewMode}
                       comments={comments.filter((c) => c.hunkId === h.id)}
+                      existingComments={(session.existingComments ?? []).filter(
+                        (c) => c.filePath === h.filePath,
+                      )}
                       symbolNotes={session.symbolNotes}
+                      repoRoot={session.repoRoot}
+                      isDeltaChanged={deltaHunkSet.has(h.id)}
                       onAddComment={handleAddComment}
                       onUpdateComment={handleUpdateComment}
                       onDeleteComment={handleDeleteComment}
@@ -425,18 +537,23 @@ export function App() {
                   ))
                 ) : (
                   <div className="empty-state">
-                    이 계층에는 변경 블록이 없습니다. 상단에서 전체를 선택해 확인하세요.
+                    {deltaOnly
+                      ? '이전 리뷰 이후 이 기능에서 새로 변경된 블록이 없습니다.'
+                      : '이 계층에는 변경 블록이 없습니다. 상단에서 전체를 선택해 확인하세요.'}
                   </div>
                 )}
 
                 <CollapsibleDrawer
                   id="tests-drawer"
-                  title={`관련 테스트 ${testHunks.length}개 블록`}
-                  hunks={testHunks}
+                  title={`관련 테스트 ${visibleTestHunks.length}개 블록`}
+                  hunks={visibleTestHunks}
                   open={testsOpen}
                   viewMode={viewMode}
                   comments={comments}
+                  existingComments={session.existingComments}
                   symbolNotes={session.symbolNotes}
+                  repoRoot={session.repoRoot}
+                  deltaHunkSet={deltaHunkSet}
                   onToggle={() => setTestsOpen((v) => !v)}
                   onAddComment={handleAddComment}
                   onUpdateComment={handleUpdateComment}
@@ -473,6 +590,12 @@ export function App() {
         onSubmitted={() => {
           persistComments(() => []);
         }}
+      />
+
+      <PrStatusDialog
+        open={prStatusOpen}
+        session={session}
+        onClose={() => setPrStatusOpen(false)}
       />
     </div>
   );

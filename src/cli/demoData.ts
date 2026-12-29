@@ -3,6 +3,7 @@ import { parseUnifiedDiff } from './diffParser.js';
 import { detectAvailableCliEngines, enforceCompleteMapping } from './aiGrouper.js';
 import { computeDiffHash } from './cacheStore.js';
 import { buildSymbolGraph } from './symbolGraph.js';
+import { attachRiskSignals } from './riskSignals.js';
 
 const DEMO_UNIFIED_DIFF = `diff --git a/src/billing/webhook.types.ts b/src/billing/webhook.types.ts
 --- a/src/billing/webhook.types.ts
@@ -203,11 +204,46 @@ diff --git a/src/billing/signature.ts b/src/billing/signature.ts
 export async function createDemoSession(): Promise<ReviewSession> {
   const parsedHunks = parseUnifiedDiff(DEMO_UNIFIED_DIFF);
   const symbolGraph = buildSymbolGraph(parsedHunks);
-  const hunks = parsedHunks.map((h) => ({
-    ...h,
-    canExpandContext: false,
-    symbols: symbolGraph.hunkSymbols.get(h.id),
-  }));
+  const hunks = parsedHunks.map((h) => {
+    const base = {
+      ...h,
+      canExpandContext: false,
+      symbols: symbolGraph.hunkSymbols.get(h.id),
+    };
+    if (h.filePath.endsWith('webhookHandler.ts') && !h.isNoise) {
+      return {
+        ...base,
+        externalCallers: [
+          {
+            symbol: 'handlePaymentWebhook',
+            filePath: 'src/workers/webhookReplayWorker.ts',
+            line: 47,
+            preview: 'const res = await handlePaymentWebhook(job.payload);',
+          },
+          {
+            symbol: 'handlePaymentWebhook',
+            filePath: 'src/jobs/reconcilePayments.ts',
+            line: 112,
+            preview: 'await handlePaymentWebhook(missedEvent);',
+          },
+        ],
+      };
+    }
+    if (h.filePath.endsWith('retryQueue.ts') && !h.isNoise) {
+      return {
+        ...base,
+        externalCallers: [
+          {
+            symbol: 'retryQueue',
+            filePath: 'src/workers/retryConsumer.ts',
+            line: 29,
+            preview: 'const due = await redis.zrangebyscore("webhook:retry_zset", 0, Date.now());',
+          },
+        ],
+      };
+    }
+    return base;
+  });
   const availableCliEngines = await detectAvailableCliEngines();
   const diffHash = computeDiffHash(hunks);
 
@@ -253,14 +289,20 @@ export async function createDemoSession(): Promise<ReviewSession> {
     },
   ];
 
-  const { groups, coverage } = enforceCompleteMapping(rawGroups, hunks);
+  const { groups: mappedGroups, coverage } = enforceCompleteMapping(rawGroups, hunks);
   const hunkRecord: Record<string, DiffHunk> = {};
   for (const h of hunks) hunkRecord[h.id] = h;
+  const groups = attachRiskSignals(mappedGroups, hunkRecord);
+
+  const handlerHunk = hunks.find((h) => h.filePath.endsWith('webhookHandler.ts') && !h.isNoise);
+  const retryHunk = hunks.find((h) => h.filePath.endsWith('retryQueue.ts') && !h.isNoise);
 
   return {
     id: 'demo-418',
     diffHash,
     cached: false,
+    headSha: 'demo-head-sha',
+    repoRoot: process.cwd(),
     generatedAt: new Date().toISOString(),
     engine: 'demo',
     engineLabel: '합성 데모 PR (샘플)',
@@ -279,6 +321,28 @@ export async function createDemoSession(): Promise<ReviewSession> {
     coverage,
     groups,
     hunks: hunkRecord,
+    existingComments: [
+      {
+        id: 9001,
+        filePath: 'src/billing/webhookHandler.ts',
+        line: 43,
+        side: 'RIGHT',
+        author: 'minji-k',
+        body: [
+          'Redis NX 락 TTL 24시간이면 PG 재전송 주기는 충분해 보입니다. 다만 `captureOnce` 타임아웃 시 락 해제까지 실패하면 어떻게 되나요?',
+          '',
+          '```ts',
+          'await redis.del(lockKey).catch((e) => logger.warn("unlock failed", { e }));',
+          '```',
+        ].join('\n'),
+        createdAt: '2026-12-29T10:15:00Z',
+      },
+    ],
+    delta: {
+      previousSha: 'a1b2c3d',
+      previousSeenAt: '2026-12-29T09:30:00Z',
+      changedHunkIds: [handlerHunk?.id, retryHunk?.id].filter((x): x is string => Boolean(x)),
+    },
     symbolNotes: {
       WebhookEvent: '결제 웹훅 페이로드 타입. 멱등성 키와 재시도 횟수 필드 포함',
       WebhookHandleResult: '웹훅 처리 결과 응답 스키마 (200/202/409 상태 및 중복 여부)',

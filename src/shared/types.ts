@@ -1,4 +1,9 @@
-export type ThemeId = 'one-dark' | 'github-dimmed' | 'github-dark';
+export type ThemeId =
+  | 'one-dark'
+  | 'github-dimmed'
+  | 'github-dark'
+  | 'github-light'
+  | 'one-light';
 
 export type ViewMode = 'unified' | 'split';
 
@@ -24,6 +29,37 @@ export interface RenamePair {
   to: string;
 }
 
+export interface ExternalCallerRef {
+  symbol: string;
+  filePath: string;
+  line: number;
+  preview: string;
+}
+
+export interface ExistingPrComment {
+  id: number;
+  filePath: string;
+  line: number;
+  side: CommentSide;
+  author: string;
+  body: string;
+  createdAt: string;
+  url?: string;
+}
+
+export interface RiskSignal {
+  id: string;
+  label: string;
+  tone: 'warn' | 'info';
+  hunkIds: string[];
+}
+
+export interface DeltaInfo {
+  previousSha?: string;
+  previousSeenAt?: string;
+  changedHunkIds: string[];
+}
+
 export interface DiffHunk {
   id: string;
   filePath: string;
@@ -46,6 +82,7 @@ export interface DiffHunk {
   renameSummary?: RenamePair[];
   canExpandContext: boolean;
   symbols?: string[];
+  externalCallers?: ExternalCallerRef[];
 }
 
 export interface FeatureGroup {
@@ -56,9 +93,12 @@ export interface FeatureGroup {
   logicHunkIds: string[];
   testHunkIds: string[];
   noiseHunkIds: string[];
+  riskSignals?: RiskSignal[];
 }
 
-export type AiEngineId = 'claude' | 'gemini' | 'codex' | 'heuristic' | 'demo';
+export type CliEngineId = 'agy' | 'claude' | 'gemini' | 'codex';
+
+export type AiEngineId = CliEngineId | 'heuristic' | 'demo';
 
 export interface PrSourceMeta {
   kind: 'github-pr' | 'git-diff' | 'demo';
@@ -89,16 +129,20 @@ export interface ReviewSession {
   id: string;
   diffHash: string;
   cached: boolean;
+  aiFallbackReason?: string;
   headSha?: string;
+  repoRoot?: string;
   generatedAt: string;
   engine: AiEngineId;
   engineLabel: string;
-  availableCliEngines: Array<'claude' | 'gemini' | 'codex'>;
+  availableCliEngines: CliEngineId[];
   meta: PrSourceMeta;
   coverage: CoverageReport;
   groups: FeatureGroup[];
   hunks: Record<string, DiffHunk>;
   symbolNotes?: Record<string, string>;
+  existingComments?: ExistingPrComment[];
+  delta?: DeltaInfo;
 }
 
 export type CommentSide = 'LEFT' | 'RIGHT';
@@ -129,3 +173,48 @@ export interface SubmitReviewResponse {
   markdown?: string;
   submittedCount: number;
 }
+
+export interface PrListItem {
+  number: number;
+  title: string;
+  author: string;
+  headRefName: string;
+  baseRefName: string;
+  updatedAt: string;
+  reviewDecision?: string;
+  isDraft: boolean;
+}
+
+export interface PrThreadComment {
+  id: string;
+  author: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface PrReviewThread {
+  id: string;
+  isResolved: boolean;
+  path: string;
+  line: number | null;
+  startLine: number | null;
+  side: CommentSide;
+  comments: PrThreadComment[];
+}
+
+export interface PrCheckItem {
+  name: string;
+  status: string;
+  conclusion: string;
+  detailsUrl?: string;
+}
+
+export interface PrStatusInfo {
+  body: string;
+  state: string;
+  mergeable: string;
+  reviewDecision?: string;
+  checks: PrCheckItem[];
+}
+
+export type MergeMethod = 'merge' | 'squash' | 'rebase';

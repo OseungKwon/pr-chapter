@@ -227,3 +227,127 @@
   --scrollbar-thumb: #36404e;
   --scrollbar-track: transparent;
 }
+
+[data-theme='github-light'] {
+  color-scheme: light;
+
+  --bg-canvas: #ffffff;
+  --bg-rail: #f6f8fa;
+  --bg-elevated: #ffffff;
+  --bg-surface: #eaeef2;
+  --bg-subtle: #f3f5f8;
+  --bg-hover: #dfe5eb;
+
+  --border-default: #d0d7de;
+  --border-subtle: #e5e9ee;
+  --border-strong: #afb8c1;
+
+  --text-primary: #1f2328;
+  --text-body: #32383f;
+  --text-muted: #59636e;
+  --text-faint: #6e7781;
+
+  --accent: #0969da;
+  --accent-hover: #0550ae;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(9, 105, 218, 0.1);
+  --accent-border: rgba(9, 105, 218, 0.45);
+
+  --status-success: #1a7f37;
+  --status-success-soft: rgba(26, 127, 55, 0.11);
+  --status-warn: #9a6700;
+  --status-warn-soft: rgba(154, 103, 0, 0.12);
+  --status-danger: #cf222e;
+  --status-danger-soft: rgba(207, 34, 46, 0.1);
+
+  --diff-add-bg: #e6ffec;
+  --diff-add-gutter: #ccffd8;
+  --diff-add-sign: #1a7f37;
+  --diff-word-add: #abf2bc;
+  --diff-del-bg: #ffebe9;
+  --diff-del-gutter: #ffd7d5;
+  --diff-del-sign: #cf222e;
+  --diff-word-del: #ffcecb;
+
+  --bar-logic: #0969da;
+  --bar-test: #1a7f37;
+  --bar-noise: #8c959f;
+
+  /* GitHub Light syntax highlighting */
+  --syn-plain: #1f2328;
+  --syn-keyword: #cf222e;
+  --syn-string: #0a3069;
+  --syn-function: #8250df;
+  --syn-type: #953800;
+  --syn-number: #0550ae;
+  --syn-variable: #953800;
+  --syn-operator: #0550ae;
+  --syn-comment: #6e7781;
+  --syn-attr: #0550ae;
+
+  --selection-bg: rgba(9, 105, 218, 0.2);
+  --scrollbar-thumb: #c4cbd3;
+  --scrollbar-track: transparent;
+}
+
+[data-theme='one-light'] {
+  color-scheme: light;
+
+  --bg-canvas: #fafafa;
+  --bg-rail: #f0f1f4;
+  --bg-elevated: #ffffff;
+  --bg-surface: #e6e7ec;
+  --bg-subtle: #f4f5f7;
+  --bg-hover: #dcdde4;
+
+  --border-default: #d3d5dc;
+  --border-subtle: #e3e5ea;
+  --border-strong: #b4b7c2;
+
+  --text-primary: #23262f;
+  --text-body: #383a42;
+  --text-muted: #5c606d;
+  --text-faint: #757986;
+
+  --accent: #4078f2;
+  --accent-hover: #2d63dc;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(64, 120, 242, 0.11);
+  --accent-border: rgba(64, 120, 242, 0.45);
+
+  --status-success: #3e8a41;
+  --status-success-soft: rgba(80, 161, 79, 0.13);
+  --status-warn: #986801;
+  --status-warn-soft: rgba(193, 132, 1, 0.13);
+  --status-danger: #c93b32;
+  --status-danger-soft: rgba(228, 86, 73, 0.12);
+
+  --diff-add-bg: #eaf6eb;
+  --diff-add-gutter: #d6eed8;
+  --diff-add-sign: #3e8a41;
+  --diff-word-add: #b8e6bc;
+  --diff-del-bg: #fceceb;
+  --diff-del-gutter: #f9d8d6;
+  --diff-del-sign: #c93b32;
+  --diff-word-del: #f6bcb8;
+
+  --bar-logic: #4078f2;
+  --bar-test: #50a14f;
+  --bar-noise: #8d909c;
+
+  /* Atom One Light syntax highlighting */
+  --syn-plain: #2b2e37;
+  --syn-keyword: #a626a4;
+  --syn-string: #3e8a41;
+  --syn-function: #4078f2;
+  --syn-type: #986801;
+  --syn-number: #b35900;
+  --syn-variable: #d03f36;
+  --syn-operator: #0184bc;
+  --syn-comment: #767985;
+  --syn-attr: #986801;
+
+  --selection-bg: rgba(64, 120, 242, 0.2);
+  --scrollbar-thumb: #c6c8d2;
+  --scrollbar-track: transparent;
+}

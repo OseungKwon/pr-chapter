@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, FlaskConical } from 'lucide-react';
 import type {
   CommentSide,
   DiffHunk,
+  ExistingPrComment,
   InlineCommentDraft,
   ViewMode,
 } from '../../shared/types';
@@ -14,7 +15,10 @@ interface CollapsibleDrawerProps {
   open: boolean;
   viewMode: ViewMode;
   comments: InlineCommentDraft[];
+  existingComments?: ExistingPrComment[];
   symbolNotes?: Record<string, string>;
+  repoRoot?: string;
+  deltaHunkSet?: Set<string>;
   onToggle: () => void;
   onAddComment: (payload: {
     hunkId: string;
@@ -37,7 +41,10 @@ export function CollapsibleDrawer({
   open,
   viewMode,
   comments,
+  existingComments = [],
   symbolNotes,
+  repoRoot,
+  deltaHunkSet,
   onToggle,
   onAddComment,
   onUpdateComment,
@@ -79,7 +86,10 @@ export function CollapsibleDrawer({
               hunk={h}
               viewMode={viewMode}
               comments={comments.filter((c) => c.hunkId === h.id)}
+              existingComments={existingComments.filter((c) => c.filePath === h.filePath)}
               symbolNotes={symbolNotes}
+              repoRoot={repoRoot}
+              isDeltaChanged={deltaHunkSet?.has(h.id)}
               onAddComment={onAddComment}
               onUpdateComment={onUpdateComment}
               onDeleteComment={onDeleteComment}
