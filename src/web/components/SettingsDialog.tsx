@@ -1,3 +1,5 @@
+import { useLanguage } from '../lib/i18n';
+import { CACHE_TTL_DAYS } from '../../shared/cacheSettings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SyncIcon, XIcon } from '@primer/octicons-react';
 import type { AppSettings, CliEngineId, EnvironmentInfo, ReasoningEffort, ReviewSession } from '../../shared/types';
@@ -38,6 +40,7 @@ export function SettingsDialog({
   onSave,
   onChangeCwd,
 }: SettingsDialogProps) {
+  const { preference, setPreference, t } = useLanguage();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [cwdDraft, setCwdDraft] = useState(envInfo?.cwd ?? '');
@@ -93,26 +96,26 @@ export function SettingsDialog({
 
   const presets = useMemo(() => {
     if (!canFetchModels) {
-      return [{ value: '', label: 'CLI 기본 모델 사용' }];
+      return [{ value: '', label: t('CLI 기본 모델 사용') }];
     }
     const fetched = engineModels[draft.defaultEngine] ?? [];
     return [
       {
         value: '',
         label: modelsLoading && !engineModels[draft.defaultEngine]
-          ? '모델 목록 불러오는 중...'
-          : 'CLI 기본 모델 사용',
+          ? t('모델 목록 불러오는 중...')
+          : t('CLI 기본 모델 사용'),
       },
-      ...fetched,
+      ...fetched.map((option) => ({ ...option, label: t(option.label) })),
     ];
-  }, [canFetchModels, draft.defaultEngine, engineModels, modelsLoading]);
+  }, [canFetchModels, draft.defaultEngine, engineModels, modelsLoading, t]);
 
   const modelSelectOptions = useMemo<Array<SelectOption<string>>>(
     () => [
       ...presets,
-      { value: CUSTOM_MODEL_VALUE, label: '직접 입력...' },
+      { value: CUSTOM_MODEL_VALUE, label: t('직접 입력...') },
     ],
-    [presets],
+    [presets, t],
   );
 
   useEffect(() => {
@@ -135,7 +138,7 @@ export function SettingsDialog({
   const handleApplyCwd = async () => {
     const trimmed = cwdDraft.trim();
     if (!trimmed) {
-      setCwdStatus({ tone: 'err', text: '저장소 경로를 입력하세요.' });
+      setCwdStatus({ tone: 'err', text: t('저장소 경로를 입력하세요.') });
       return;
     }
     setCwdBusy(true);
@@ -146,13 +149,13 @@ export function SettingsDialog({
       setCwdStatus({
         tone: 'ok',
         text: updated.repoFullName
-          ? `${updated.repoFullName}로 변경되었습니다.`
-          : `${updated.repoName} 폴더로 변경되었습니다.`,
+          ? t('{0}로 변경되었습니다.', updated.repoFullName)
+          : t('{0} 폴더로 변경되었습니다.', updated.repoName),
       });
     } catch (err) {
       setCwdStatus({
         tone: 'err',
-        text: err instanceof Error ? err.message : '경로를 변경하지 못했습니다.',
+        text: err instanceof Error ? err.message : t('경로를 변경하지 못했습니다.'),
       });
     } finally {
       setCwdBusy(false);
@@ -181,7 +184,7 @@ export function SettingsDialog({
       await onSave(draft, reanalyze);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '설정을 저장하지 못했습니다.');
+      setError(err instanceof Error ? err.message : t('설정을 저장하지 못했습니다.'));
     } finally {
       setSaving(false);
     }
@@ -209,19 +212,33 @@ export function SettingsDialog({
         }}
       >
         <div className="dialog-head">
-          <h2 className="dialog-title">설정</h2>
-          <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
+          <h2 className="dialog-title">{t('설정')}</h2>
+          <button type="button" className="icon-btn" aria-label={t('닫기')} onClick={onClose}>
             <XIcon size={ICON_SIZE.md} />
           </button>
         </div>
 
+        <div className="field">
+          <label htmlFor="settings-language">{t('언어')}</label>
+          <CustomSelect
+            id="settings-language"
+            value={preference}
+            onChange={setPreference}
+            options={[
+              { value: 'system', label: t('브라우저 언어 사용') },
+              { value: 'en', label: 'English' },
+              { value: 'ko', label: '한국어' },
+            ]}
+          />
+        </div>
+
         <section className="flex flex-col gap-3 border-b border-border-subtle pb-4">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <span className="text-xs font-semibold text-ink-body">GitHub 계정</span>
+            <span className="text-xs font-semibold text-ink-body">{t('GitHub 계정')}</span>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span role="status" className="text-xs">
                 {envLoading || cwdBusy ? (
-                  <span className="text-ink-muted">확인 중...</span>
+                  <span className="text-ink-muted">{t('확인 중...')}</span>
                 ) : !envError && envInfo?.githubUser ? (
                   <span className="font-mono text-ink-primary">
                     @{envInfo.githubUser}
@@ -229,24 +246,24 @@ export function SettingsDialog({
                   </span>
                 ) : (
                   <span className="text-warn">
-                    {envError ?? envInfo?.githubError ?? 'GitHub 계정 상태를 확인하지 못했어요.'}
+                    {t(envError ?? envInfo?.githubError ?? "GitHub 계정 상태를 확인하지 못했어요.")}
                   </span>
                 )}
               </span>
               <Button
                 size="sm"
-                aria-label="GitHub 계정 상태 새로고침"
+                aria-label={t('GitHub 계정 상태 새로고침')}
                 disabled={envLoading || cwdBusy}
                 onClick={() => void onRefreshEnvironment()}
               >
                 <SyncIcon size={ICON_SIZE.xs} className={envLoading ? 'spin' : undefined} />
-                새로고침
+                {t('새로고침')}
               </Button>
             </div>
           </div>
 
           <div className="field">
-            <label htmlFor="settings-cwd">기준 저장소 경로</label>
+            <label htmlFor="settings-cwd">{t('기준 저장소 경로')}</label>
             <div className="flex items-center gap-2">
               <input
                 id="settings-cwd"
@@ -264,7 +281,7 @@ export function SettingsDialog({
                 disabled={envLoading || cwdBusy || !cwdDraft.trim() || cwdDraft.trim() === envInfo?.cwd}
                 onClick={() => void handleApplyCwd()}
               >
-                {cwdBusy ? '확인 중' : '적용'}
+                {cwdBusy ? t('확인 중') : t('적용')}
               </Button>
             </div>
             {cwdStatus ? (
@@ -273,18 +290,18 @@ export function SettingsDialog({
                   cwdStatus.tone === 'ok' ? 'text-success' : 'text-danger'
                 }`}
               >
-                {cwdStatus.text}
+                {t(cwdStatus.text)}
               </p>
             ) : envInfo?.repoFullName ? (
               <p className="m-0 font-mono text-xs text-ink-faint">
-                연결된 원격: {envInfo.repoFullName}
+                {t('연결된 원격: {0}', envInfo.repoFullName)}
               </p>
             ) : null}
           </div>
         </section>
 
         <div className="field">
-          <label htmlFor="settings-engine">기본 AI CLI 엔진</label>
+          <label className="self-start" htmlFor="settings-engine">{t('기본 AI CLI 엔진')}</label>
           <CustomSelect
             id="settings-engine"
             value={draft.defaultEngine}
@@ -292,31 +309,31 @@ export function SettingsDialog({
             options={[
               {
                 value: 'auto',
-                label: `자동 선택 (${session.availableCliEngines.join(', ') || '규칙 기반'})`,
+                label: t('자동 선택 ({0})', session.availableCliEngines.join(', ') || t('규칙 기반')),
               },
               {
                 value: 'agy',
-                label: has('agy') ? 'Antigravity CLI (agy)' : 'Antigravity CLI (미설치)',
+                label: has('agy') ? 'Antigravity CLI (agy)' : t('Antigravity CLI (미설치)'),
                 disabled: !has('agy'),
               },
               {
                 value: 'claude',
-                label: has('claude') ? 'Claude CLI' : 'Claude CLI (미설치)',
+                label: has('claude') ? 'Claude CLI' : t('Claude CLI (미설치)'),
                 disabled: !has('claude'),
               },
               {
                 value: 'gemini',
-                label: has('gemini') ? 'Gemini CLI' : 'Gemini CLI (미설치)',
+                label: has('gemini') ? 'Gemini CLI' : t('Gemini CLI (미설치)'),
                 disabled: !has('gemini'),
               },
               {
                 value: 'codex',
-                label: has('codex') ? 'Codex CLI' : 'Codex CLI (미설치)',
+                label: has('codex') ? 'Codex CLI' : t('Codex CLI (미설치)'),
                 disabled: !has('codex'),
               },
               {
                 value: 'none',
-                label: '규칙 기반 로컬 분류만 사용 (AI 호출 안 함)',
+                label: t('규칙 기반 로컬 분류만 사용 (AI 호출 안 함)'),
               },
             ]}
           />
@@ -325,7 +342,24 @@ export function SettingsDialog({
         {draft.defaultEngine !== 'none' && (
           <>
             <div className="field">
-              <label htmlFor="settings-model-select">기본 모델</label>
+              <label htmlFor="settings-ai-timeout">{t('AI 분석 시간 제한')}</label>
+              <CustomSelect
+                id="settings-ai-timeout"
+                value={draft.aiTimeoutSeconds === null ? 'unlimited' : draft.aiTimeoutSeconds === 300 ? '300' : '180'}
+                options={[
+                  { value: '180', label: t('180초 (기본)') },
+                  { value: '300', label: t('5분') },
+                  { value: 'unlimited', label: t('제한 없음') },
+                ]}
+                onChange={(value) => setDraft((prev) => ({
+                  ...prev,
+                  aiTimeoutSeconds: value === 'unlimited' ? null : value === '300' ? 300 : 180,
+                }))}
+              />
+            </div>
+
+            <div className="field">
+              <label className="self-start" htmlFor="settings-model-select">{t('기본 모델')}</label>
               <CustomSelect
                 id="settings-model-select"
                 value={selectedModelValue}
@@ -343,7 +377,7 @@ export function SettingsDialog({
                 <input
                   id="settings-model"
                   type="text"
-                  placeholder="모델 ID 직접 입력 (예: claude-sonnet-4-5)"
+                  placeholder={t('모델 ID 직접 입력 (예: claude-sonnet-4-5)')}
                   value={draft.model}
                   onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value }))}
                 />
@@ -352,7 +386,7 @@ export function SettingsDialog({
 
             {draft.defaultEngine === 'claude' || draft.defaultEngine === 'codex' ? (
               <div className="field">
-                <label>추론 강도</label>
+                <label>{t('추론 강도')}</label>
                 <div className="grid grid-cols-4 gap-1 rounded-sm border border-border bg-subtle p-1">
                   {EFFORT_OPTIONS.map((opt) => {
                     const active = draft.reasoningEffort === opt.value;
@@ -369,7 +403,7 @@ export function SettingsDialog({
                             : 'bg-transparent text-ink-muted hover:text-ink-primary',
                         ].join(' ')}
                       >
-                        {opt.label}
+                        {t(opt.label)}
                       </button>
                     );
                   })}
@@ -385,42 +419,57 @@ export function SettingsDialog({
             checked={draft.useCache}
             onChange={(e) => setDraft((prev) => ({ ...prev, useCache: e.target.checked }))}
           />
-          <span>로컬 분석 캐시 기본 사용</span>
+          <span>{t('로컬 분석 캐시 기본 사용')}</span>
         </label>
+        <div className="field">
+          <label className="self-start" htmlFor="settings-cache-ttl">{t('분석 캐시 보관 기간')}</label>
+          <CustomSelect
+            id="settings-cache-ttl"
+            value={String(draft.cacheTtlDays)}
+            onChange={(value) => {
+              const days = CACHE_TTL_DAYS.find((candidate) => String(candidate) === value);
+              if (days !== undefined) setDraft((prev) => ({ ...prev, cacheTtlDays: days }));
+            }}
+            options={CACHE_TTL_DAYS.map((days) => ({
+              value: String(days),
+              label: days === 1 ? t('1일') : t('{0}일', days),
+            }))}
+          />
+        </div>
 
-        <section className="settings-shortcuts" aria-label="키보드 단축키">
-          <span className="text-xs font-semibold text-ink-body">키보드 단축키</span>
+        <section className="settings-shortcuts" aria-label={t('키보드 단축키')}>
+          <span className="text-xs font-semibold text-ink-body">{t('키보드 단축키')}</span>
           <div className="settings-shortcut-list">
             <div className="settings-shortcut-item">
               <kbd>j / k</kbd>
-              <span>이전·다음 기능 이동</span>
+              <span>{t('이전·다음 기능 이동')}</span>
             </div>
             <div className="settings-shortcut-item">
               <kbd>t</kbd>
-              <span>관련 테스트 접기/펼치기</span>
+              <span>{t('관련 테스트 접기/펼치기')}</span>
             </div>
             <div className="settings-shortcut-item">
               <kbd>⌘K</kbd>
-              <span>기능·파일 빠른 검색</span>
+              <span>{t('기능·파일 빠른 검색')}</span>
             </div>
           </div>
         </section>
 
-        {error && <div className="error-banner">{error}</div>}
+        {error && <div className="error-banner">{t(error)}</div>}
 
         <div className="dialog-actions">
           <Button variant="ghost" onClick={onClose} disabled={saving}>
-            취소
+            {t('취소')}
           </Button>
           <Button
             variant="secondary"
             disabled={saving}
             onClick={() => void handleSave(true)}
           >
-            저장 후 다시 분석
+            {t('저장 후 다시 분석')}
           </Button>
           <Button type="submit" variant="primary" disabled={saving}>
-            저장
+            {t('저장')}
           </Button>
         </div>
       </form>

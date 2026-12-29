@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import { ChevronRightIcon } from '@primer/octicons-react';
 import { ICON_SIZE } from './ui';
 import type {
@@ -52,6 +53,7 @@ export function CollapsibleDrawer({
   onDeleteComment,
   onExpandContext,
 }: CollapsibleDrawerProps) {
+  const { t } = useLanguage();
   if (hunks.length === 0) return null;
 
   const additions = hunks.reduce((sum, h) => sum + h.additions, 0);
@@ -73,7 +75,7 @@ export function CollapsibleDrawer({
           <span>{title}</span>
         </span>
         <span className="drawer-trigger-right">
-          +{additions} -{deletions} · {open ? '접기' : '펼치기 (t)'}
+          +{additions} -{deletions} · {open ? t('접기') : t('펼치기 (t)')}
         </span>
       </button>
 

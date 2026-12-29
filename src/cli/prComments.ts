@@ -17,6 +17,7 @@ export async function fetchExistingPrComments(
   cwd: string,
   prNumber: number,
   prUrl?: string,
+  signal?: AbortSignal,
 ): Promise<ExistingPrComment[]> {
   let owner: string | undefined;
   let repo: string | undefined;
@@ -33,7 +34,7 @@ export async function fetchExistingPrComments(
     try {
       const { stdout } = await execGh(
         ['repo', 'view', '--json', 'nameWithOwner'],
-        { cwd },
+        { cwd, signal },
       );
       const parsed = JSON.parse(stdout) as { nameWithOwner?: string };
       const parts = (parsed.nameWithOwner ?? '').split('/');
@@ -49,7 +50,7 @@ export async function fetchExistingPrComments(
   try {
     const { stdout } = await execGh(
       ['api', `repos/${owner}/${repo}/pulls/${prNumber}/comments`, '--paginate'],
-      { cwd, maxBuffer: 10 * 1024 * 1024 },
+      { cwd, maxBuffer: 10 * 1024 * 1024, signal },
     );
     const items = JSON.parse(stdout) as GhPullComment[];
     if (!Array.isArray(items)) return [];

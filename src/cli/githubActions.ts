@@ -8,10 +8,11 @@ import type {
   ReviewSession,
 } from '../shared/types.js';
 
-async function runGh(args: string[], cwd: string): Promise<string> {
+async function runGh(args: string[], cwd: string, timeout?: number): Promise<string> {
   const { stdout } = await execGh(args, {
     cwd,
     maxBuffer: 10 * 1024 * 1024,
+    timeout,
   });
   return stdout;
 }
@@ -242,11 +243,12 @@ export async function fetchPrStatus(
     [
       'pr',
       'view',
-      String(session.meta.prNumber),
+      session.meta.prUrl ?? String(session.meta.prNumber),
       '--json',
       'body,state,mergeable,reviewDecision,statusCheckRollup',
     ],
     cwd,
+    8_000,
   );
 
   const parsed = JSON.parse(stdout) as {
@@ -294,7 +296,7 @@ export async function mergePr(
 
   const flag =
     method === 'squash' ? '--squash' : method === 'rebase' ? '--rebase' : '--merge';
-  const args = ['pr', 'merge', String(session.meta.prNumber), flag];
+  const args = ['pr', 'merge', session.meta.prUrl ?? String(session.meta.prNumber), flag];
   if (deleteBranch) args.push('--delete-branch');
   if (method !== 'rebase') {
     if (commitOptions?.subject) {

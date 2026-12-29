@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { CommentDiscussionIcon } from '@primer/octicons-react';
 import type { CommentSide } from '../../shared/types';
@@ -22,6 +23,7 @@ export function CommentComposer({
   onSave,
   onCancel,
 }: CommentComposerProps) {
+  const { t } = useLanguage();
   const [body, setBody] = useState(initialBody);
   const [tab, setTab] = useState<'write' | 'preview'>('write');
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -34,8 +36,8 @@ export function CommentComposer({
 
   const hasRange = startLine !== undefined && startLine !== line;
   const lineCount = hasRange ? Math.abs(line - startLine) + 1 : 1;
-  const rangeLabel = hasRange ? `${startLine}-${line} (${lineCount}줄)` : `${line}번 줄`;
-  const sideLabel = side === 'LEFT' ? '변경 전' : '변경 후';
+  const rangeLabel = hasRange ? t('{0}-{1} ({2}줄)', startLine, line, lineCount) : t('{0}번 줄', line);
+  const sideLabel = side === 'LEFT' ? t('변경 전') : t('변경 후');
 
   const submit = () => {
     const trimmed = body.trim();
@@ -53,7 +55,7 @@ export function CommentComposer({
           </span>
         </div>
 
-        <div className="composer-tabs" role="tablist" aria-label="코멘트 편집 모드">
+        <div className="composer-tabs" role="tablist" aria-label={t('코멘트 편집 모드')}>
           <button
             type="button"
             role="tab"
@@ -61,7 +63,7 @@ export function CommentComposer({
             className={`composer-tab${tab === 'write' ? ' active' : ''}`}
             onClick={() => setTab('write')}
           >
-            작성
+            {t('작성')}
           </button>
           <button
             type="button"
@@ -70,7 +72,7 @@ export function CommentComposer({
             className={`composer-tab${tab === 'preview' ? ' active' : ''}`}
             onClick={() => setTab('preview')}
           >
-            미리보기
+            {t('미리보기')}
           </button>
         </div>
       </div>
@@ -79,9 +81,9 @@ export function CommentComposer({
         <textarea
           ref={textareaRef}
           className="comment-textarea"
-          aria-label="코멘트 내용"
+          aria-label={t('코멘트 내용')}
           rows={4}
-          placeholder="Markdown 지원: ```ts 코드 블록, 표, 체크리스트, ![설명](URL) (Cmd+Enter 저장, Esc 취소)"
+          placeholder={t('Markdown 지원: ```ts 코드 블록, 표, 체크리스트, ![설명](URL) (Cmd+Enter 저장, Esc 취소)')}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           onKeyDown={(e) => {
@@ -99,14 +101,14 @@ export function CommentComposer({
           {body.trim() ? (
             <MarkdownBody content={body} />
           ) : (
-            <span className="composer-preview-empty">미리 볼 내용이 없습니다.</span>
+            <span className="composer-preview-empty">{t('미리 볼 내용이 없습니다.')}</span>
           )}
         </div>
       )}
 
       <div className="comment-composer-actions">
         <button type="button" className="btn" onClick={onCancel}>
-          취소
+          {t('취소')}
         </button>
         <button
           type="button"
@@ -114,7 +116,7 @@ export function CommentComposer({
           disabled={!body.trim()}
           onClick={submit}
         >
-          {initialBody ? '수정 저장' : '코멘트 추가'}
+          {initialBody ? t('수정 저장') : t('코멘트 추가')}
         </button>
       </div>
     </div>

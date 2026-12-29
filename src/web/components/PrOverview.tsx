@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import { useState } from 'react';
 import {
   ArrowRightIcon,
@@ -20,6 +21,7 @@ interface PrOverviewProps {
 }
 
 export function PrOverview({ session, onStartReview, onOpenPrStatusDialog }: PrOverviewProps) {
+  const { t } = useLanguage();
   const { meta, coverage } = session;
   const commits = meta.commitMessages ?? [];
   const [commitsOpen, setCommitsOpen] = useState(commits.length > 0 && !meta.body);
@@ -29,7 +31,7 @@ export function PrOverview({ session, onStartReview, onOpenPrStatusDialog }: PrO
     meta.baseRef && meta.headRef ? `${meta.headRef} → ${meta.baseRef}` : meta.subtitle;
 
   return (
-    <article className="flex w-full max-w-[1080px] flex-col gap-6 pt-1 pb-12" aria-label="PR 개요">
+    <article className="flex w-full max-w-[1080px] flex-col gap-6 pt-1 pb-12" aria-label={t('PR 개요')}>
       <header className="flex flex-col gap-2.5 border-b border-border-subtle pb-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <h1 className="m-0 text-[19px] leading-[1.35] font-bold tracking-[-0.02em] text-ink-primary">
@@ -43,7 +45,7 @@ export function PrOverview({ session, onStartReview, onOpenPrStatusDialog }: PrO
                 onClick={onOpenPrStatusDialog}
               >
                 <GitMergeIcon size={ICON_SIZE.xs} />
-                <span>상태 · 머지</span>
+                <span>{t('상태 · 머지')}</span>
               </button>
             )}
             {meta.prUrl && (
@@ -90,7 +92,7 @@ export function PrOverview({ session, onStartReview, onOpenPrStatusDialog }: PrO
         ) : (
           <div className="flex items-center gap-2 rounded-md border border-dashed border-border px-4 py-6 text-sm text-ink-muted">
             <FileIcon size={ICON_SIZE.sm} className="shrink-0 text-ink-faint" />
-            <span>작성된 PR 본문이 없습니다.</span>
+            <span>{t('작성된 PR 본문이 없습니다.')}</span>
           </div>
         )}
       </section>
@@ -109,9 +111,9 @@ export function PrOverview({ session, onStartReview, onOpenPrStatusDialog }: PrO
                 className={`drawer-chevron${commitsOpen ? ' open' : ''}`}
               />
               <GitCommitIcon size={ICON_SIZE.sm} className="text-ink-muted" />
-              <span>커밋 {commits.length}개</span>
+              <span>{t('커밋 {0}개', commits.length)}</span>
             </span>
-            <span className="drawer-trigger-right">{commitsOpen ? '접기' : '펼치기'}</span>
+            <span className="drawer-trigger-right">{commitsOpen ? t('접기') : t('펼치기')}</span>
           </button>
 
           <div className={`drawer-panel${commitsOpen ? ' open' : ''}`} aria-hidden={!commitsOpen}>
@@ -131,7 +133,7 @@ export function PrOverview({ session, onStartReview, onOpenPrStatusDialog }: PrO
       {firstFeature && (
         <div className="flex w-full justify-end pt-2">
           <Button variant="secondary" onClick={onStartReview}>
-            <span>{firstFeature.title}부터 보기</span>
+            <span>{t('{0}부터 보기', firstFeature.title)}</span>
             <ArrowRightIcon size={ICON_SIZE.xs} />
           </Button>
         </div>

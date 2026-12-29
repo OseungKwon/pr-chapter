@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
   CheckIcon,
@@ -33,6 +34,7 @@ export function ReviewSubmitDialog({
   onJumpToComment,
   onSubmitted,
 }: ReviewSubmitDialogProps) {
+  const { t } = useLanguage();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [event, setEvent] = useState<ReviewEventType>('COMMENT');
   const [summaryBody, setSummaryBody] = useState('');
@@ -68,14 +70,14 @@ export function ReviewSubmitDialog({
       });
       const data = (await res.json()) as SubmitReviewResponse & { error?: string };
       if (!res.ok) {
-        throw new Error(data.error ?? '리뷰 제출에 실패했습니다.');
+        throw new Error(data.error ?? t('리뷰 제출에 실패했습니다.'));
       }
       setResult(data);
       if (data.mode === 'github') {
         onSubmitted(data);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '리뷰 제출 중 오류가 발생했습니다.');
+      setError(err instanceof Error ? err.message : t('리뷰 제출 중 오류가 발생했습니다.'));
     } finally {
       setSubmitting(false);
     }
@@ -107,9 +109,9 @@ export function ReviewSubmitDialog({
       <form className="dialog-inner" onSubmit={handleSubmit}>
         <div className="dialog-head">
           <h2 className="dialog-title">
-            {isGithubPr ? `PR #${session.meta.prNumber} 리뷰 제출` : '리뷰 초안 정리 및 내보내기'}
+            {isGithubPr ? t('PR #{0} 리뷰 제출', session.meta.prNumber) : t('리뷰 초안 정리 및 내보내기')}
           </h2>
-          <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label={t('닫기')} onClick={onClose}>
             <XIcon size={16} />
           </button>
         </div>
@@ -120,7 +122,7 @@ export function ReviewSubmitDialog({
               <>
                 <div className="success-banner">
                   <span>
-                    GitHub PR에 리뷰({result.submittedCount}건)를 제출했습니다.
+                    {t('GitHub PR에 리뷰({0}건)를 제출했습니다.', result.submittedCount)}
                   </span>
                   {result.reviewUrl && (
                     <a
@@ -129,20 +131,20 @@ export function ReviewSubmitDialog({
                       rel="noreferrer"
                       className="inline-link"
                     >
-                      PR에서 보기 <LinkExternalIcon size={12} />
+                      {t('PR에서 보기')}{' '}<LinkExternalIcon size={12} />
                     </a>
                   )}
                 </div>
                 <div className="dialog-actions">
                   <button type="button" className="btn btn-primary" onClick={onClose}>
-                    닫기
+                    {t('닫기')}
                   </button>
                 </div>
               </>
             ) : (
               <>
                 <div className="field">
-                  <label htmlFor="review-markdown-preview">로컬/데모 세션용 마크다운 리뷰</label>
+                  <label htmlFor="review-markdown-preview">{t('로컬/데모 세션용 마크다운 리뷰')}</label>
                   <textarea
                     id="review-markdown-preview"
                     className="comment-textarea markdown-preview"
@@ -154,10 +156,10 @@ export function ReviewSubmitDialog({
                 <div className="dialog-actions">
                   <button type="button" className="btn btn-primary" onClick={handleCopyMarkdown}>
                     {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
-                    <span>{copied ? '복사됨' : '마크다운 복사'}</span>
+                    <span>{copied ? t('복사됨') : t('마크다운 복사')}</span>
                   </button>
                   <button type="button" className="btn" onClick={onClose}>
-                    닫기
+                    {t('닫기')}
                   </button>
                 </div>
               </>
@@ -166,13 +168,13 @@ export function ReviewSubmitDialog({
         ) : (
           <>
             <div className="field">
-              <label>리뷰 결정</label>
-              <div className="event-toggle" role="group" aria-label="리뷰 결정">
+              <label>{t('리뷰 결정')}</label>
+              <div className="event-toggle" role="group" aria-label={t('리뷰 결정')}>
                 {(
                   [
-                    ['COMMENT', 'Comment'],
-                    ['APPROVE', 'Approve'],
-                    ['REQUEST_CHANGES', 'Request changes'],
+                    ['COMMENT', '코멘트'],
+                    ['APPROVE', '승인'],
+                    ['REQUEST_CHANGES', '변경 요청'],
                   ] as const
                 ).map(([val, label]) => (
                   <button
@@ -182,29 +184,29 @@ export function ReviewSubmitDialog({
                     aria-pressed={event === val}
                     onClick={() => setEvent(val)}
                   >
-                    {label}
+                    {t(label)}
                   </button>
                 ))}
               </div>
             </div>
 
             <div className="field">
-              <label htmlFor="review-summary-body">총평 (선택)</label>
+              <label htmlFor="review-summary-body">{t('총평 (선택)')}</label>
               <textarea
                 id="review-summary-body"
                 className="comment-textarea"
                 rows={3}
-                placeholder="전반적인 리뷰 의견을 간단히 적으세요."
+                placeholder={t('전반적인 리뷰 의견을 간단히 적으세요.')}
                 value={summaryBody}
                 onChange={(e) => setSummaryBody(e.target.value)}
               />
             </div>
 
             <div className="field">
-              <label>작성한 인라인 코멘트 ({comments.length}건)</label>
+              <label>{t('작성한 인라인 코멘트 ({0}건)', comments.length)}</label>
               {comments.length === 0 ? (
                 <div className="comment-empty-note">
-                  아직 줄 단위 코멘트가 없습니다. diff 줄 번호 옆 + 버튼을 눌러 추가할 수 있습니다.
+                  {t('아직 줄 단위 코멘트가 없습니다. diff 줄 번호 옆 + 버튼을 눌러 추가할 수 있습니다.')}
                 </div>
               ) : (
                 <ul className="draft-comment-list">
@@ -229,7 +231,7 @@ export function ReviewSubmitDialog({
                       <button
                         type="button"
                         className="icon-btn"
-                        aria-label="코멘트 삭제"
+                        aria-label={t('코멘트 삭제')}
                         onClick={() => onDeleteComment(c.id)}
                       >
                         <TrashIcon size={13} />
@@ -240,20 +242,20 @@ export function ReviewSubmitDialog({
               )}
             </div>
 
-            {error && <div className="error-banner">{error}</div>}
+            {error && <div className="error-banner">{t(error)}</div>}
 
             <div className="dialog-actions">
               <button type="button" className="btn" onClick={onClose} disabled={submitting}>
-                취소
+                {t('취소')}
               </button>
               <button type="submit" className="btn btn-primary" disabled={submitting}>
                 <PaperAirplaneIcon size={13} />
                 <span>
                   {submitting
-                    ? '처리 중...'
+                    ? t('처리 중...')
                     : isGithubPr
-                      ? 'GitHub에 제출'
-                      : '마크다운으로 생성'}
+                      ? t('GitHub에 제출')
+                      : t('마크다운으로 생성')}
                 </span>
               </button>
             </div>

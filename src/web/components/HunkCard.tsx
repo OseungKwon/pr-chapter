@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRightIcon,
@@ -98,6 +99,7 @@ export function HunkCard({
   onDeleteComment,
   onExpandContext,
 }: HunkCardProps) {
+  const { t } = useLanguage();
   const diffScrollRef = useRef<HTMLDivElement>(null);
   const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
 
@@ -126,6 +128,7 @@ export function HunkCard({
     note: string;
     lineKey?: string;
     fallbackToBar: boolean;
+    maxWidth?: number;
   } | null>(null);
   const [dragSelection, setDragSelection] = useState<{
     side: CommentSide;
@@ -276,7 +279,7 @@ export function HunkCard({
               target="_blank"
               rel="noreferrer"
               className="existing-comment-link"
-              title="GitHub에서 보기"
+              title={t('GitHub에서 보기')}
             >
               GitHub <LinkExternalIcon size={11} />
             </a>
@@ -292,8 +295,8 @@ export function HunkCard({
     return lineComments.map((c) => {
       const hasRange = c.startLine !== undefined && c.startLine !== c.line;
       const lineLabel = hasRange
-        ? `${c.startLine}-${c.line}번 줄 (${Math.abs(c.line - c.startLine!) + 1}줄)`
-        : `${c.line}번 줄`;
+        ? t('{0}-{1}번 줄 ({2}줄)', c.startLine, c.line, Math.abs(c.line - c.startLine!) + 1)
+        : t('{0}번 줄', c.line);
       return editingCommentId === c.id ? (
         <CommentComposer
           key={c.id}
@@ -312,13 +315,13 @@ export function HunkCard({
         <div key={c.id} className="inline-comment-card">
           <div className="inline-comment-head">
             <span className="inline-comment-meta">
-              {c.side === 'LEFT' ? '변경 전' : '변경 후'} {lineLabel}
+              {c.side === 'LEFT' ? t('변경 전') : t('변경 후')} {lineLabel}
             </span>
             <div className="inline-comment-actions">
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="코멘트 수정"
+                aria-label={t('코멘트 수정')}
                 onClick={() => setEditingCommentId(c.id)}
               >
                 <PencilIcon size={12} />
@@ -326,7 +329,7 @@ export function HunkCard({
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="코멘트 삭제"
+                aria-label={t('코멘트 삭제')}
                 onClick={() => onDeleteComment(c.id)}
               >
                 <TrashIcon size={12} />
@@ -371,7 +374,7 @@ export function HunkCard({
 
         <div className="hunk-right">
           <span className={`layer-text layer-text-${hunk.layer}`}>
-            {hunk.isNoise && hunk.noiseReason ? hunk.noiseReason : LAYER_LABEL[hunk.layer]}
+            {t(hunk.isNoise && hunk.noiseReason ? hunk.noiseReason : LAYER_LABEL[hunk.layer])}
           </span>
           <span className="hunk-delta">
             <span className="stat-add">+{hunk.additions}</span>
@@ -379,7 +382,7 @@ export function HunkCard({
           </span>
           {isDeltaChanged && (
             <span className="delta-inline">
-              <span className="delta-dot" aria-hidden="true" />새 변경
+              <span className="delta-dot" aria-hidden="true" />{t('새 변경')}
             </span>
           )}
           {hunk.externalCallers && hunk.externalCallers.length > 0 && (
@@ -388,10 +391,10 @@ export function HunkCard({
               className={`blast-inline-btn${callersOpen ? ' active' : ''}`}
               aria-expanded={callersOpen}
               onClick={() => setCallersOpen((v) => !v)}
-              title="PR에 포함되지 않은 저장소 내 외부 호출부 보기"
+              title={t('PR에 포함되지 않은 저장소 내 외부 호출부 보기')}
             >
               <GitBranchIcon size={12} />
-              <span>외부 호출부 {hunk.externalCallers.length}</span>
+              <span>{t('외부 호출부 {0}', hunk.externalCallers.length)}</span>
             </button>
           )}
           <span className="hunk-actions">
@@ -399,8 +402,8 @@ export function HunkCard({
               <a
                 href={editorHref}
                 className="icon-btn"
-                title="VS Code에서 바로 열기"
-                aria-label="VS Code에서 바로 열기"
+                title={t('VS Code에서 바로 열기')}
+                aria-label={t('VS Code에서 바로 열기')}
               >
                 <LinkExternalIcon size={13} />
               </a>
@@ -409,8 +412,8 @@ export function HunkCard({
               type="button"
               className="icon-btn"
               onClick={handleCopyPath}
-              title="파일 경로와 줄 번호 복사"
-              aria-label="파일 경로와 줄 번호 복사"
+              title={t('파일 경로와 줄 번호 복사')}
+              aria-label={t('파일 경로와 줄 번호 복사')}
             >
               {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
             </button>
@@ -419,9 +422,9 @@ export function HunkCard({
       </header>
 
       {callersOpen && hunk.externalCallers && hunk.externalCallers.length > 0 && (
-        <div className="blast-panel" aria-label="PR 밖 외부 호출부">
+        <div className="blast-panel" aria-label={t('PR 밖 외부 호출부')}>
           <div className="blast-panel-head">
-            PR에 포함되지 않은 외부 참조 ({hunk.externalCallers.length}곳)
+            {t('PR에 포함되지 않은 외부 참조 ({0}곳)', hunk.externalCallers.length)}
           </div>
           <ul className="blast-list">
             {hunk.externalCallers.map((ref, idx) => {
@@ -437,7 +440,7 @@ export function HunkCard({
                     </span>
                     {refHref && (
                       <a href={refHref} className="blast-open-link">
-                        열기 <LinkExternalIcon size={11} />
+                        {t('열기')}{' '}<LinkExternalIcon size={11} />
                       </a>
                     )}
                   </div>
@@ -458,8 +461,7 @@ export function HunkCard({
         <div className="structural-note">
           {hunk.movedFrom && (
             <span>
-              이동 원본: <code>{hunk.movedFrom.filePath}:{hunk.movedFrom.oldStart}</code> (유사도{' '}
-              {hunk.movedFrom.similarity}%)
+              {t('이동 원본:')}{' '}<code>{hunk.movedFrom.filePath}:{hunk.movedFrom.oldStart}</code>{' '}{t('(유사도 {0}%)', hunk.movedFrom.similarity)}
             </span>
           )}
           {hunk.renameSummary && hunk.renameSummary.length > 0 && (
@@ -490,7 +492,7 @@ export function HunkCard({
             ) : (
               <UnfoldIcon size={ICON_SIZE.xs} />
             )}
-            <span>{expanding === 'up' ? '위 20줄 불러오는 중' : '위 20줄 펼치기'}</span>
+            <span>{expanding === 'up' ? t('위 20줄 불러오는 중') : t('위 20줄 펼치기')}</span>
           </span>
         </button>
       )}
@@ -498,7 +500,7 @@ export function HunkCard({
       {hasHorizontalOverflow && (
         <div className="diff-overflow-hint" aria-hidden="true">
           <ArrowRightIcon size={ICON_SIZE.xs} />
-          가로로 스크롤해 코드 더 보기
+          {t('가로로 스크롤해 코드 더 보기')}
         </div>
       )}
       <div
@@ -506,7 +508,7 @@ export function HunkCard({
         className="diff-scroll"
         tabIndex={hasHorizontalOverflow ? 0 : undefined}
         role={hasHorizontalOverflow ? 'region' : undefined}
-        aria-label={hasHorizontalOverflow ? `${hunk.filePath} 변경 코드, 가로 스크롤 가능` : undefined}
+        aria-label={hasHorizontalOverflow ? t('{0} 변경 코드, 가로 스크롤 가능', hunk.filePath) : undefined}
         onMouseOver={(e) => {
           const el = (e.target as HTMLElement | null)?.closest('.syn-symbol-hint') as HTMLElement | null;
           if (!el) return;
@@ -528,12 +530,17 @@ export function HunkCard({
             freeSpace = scrollRect.right - contentRect.right;
           }
 
-          const hasGhostSpace = Boolean(lineKey) && freeSpace >= 220;
+          const availableWidth = Math.max(0, Math.floor(freeSpace - 40));
+          const estimatedWidth =
+            Array.from(note).reduce((sum, ch) => sum + (ch.charCodeAt(0) > 127 ? 12 : 6.8), 0) + 24;
+          const hasGhostSpace =
+            Boolean(lineKey) && availableWidth >= 220 && availableWidth >= estimatedWidth;
           setActiveHint({
             name,
             note,
             lineKey,
             fallbackToBar: !hasGhostSpace,
+            maxWidth: hasGhostSpace ? availableWidth : undefined,
           });
         }}
         onMouseOut={(e) => {
@@ -615,7 +622,7 @@ export function HunkCard({
                           <button
                             type="button"
                             className="line-comment-btn"
-                            aria-label={`${target.line}번 줄에 코멘트 추가`}
+                            aria-label={t('{0}번 줄에 코멘트 추가', target.line)}
                             onMouseDown={(e) => {
                               e.preventDefault();
                               startLineSelect(target.side, target.line, e.shiftKey);
@@ -641,7 +648,11 @@ export function HunkCard({
                         <span className="diff-code-wrap">
                           <span dangerouslySetInnerHTML={{ __html: highlighted }} />
                           {showGhostNote && activeHint && (
-                            <span className="inline-ghost-note" role="status">
+                            <span
+                              className="inline-ghost-note"
+                              style={activeHint.maxWidth ? { maxWidth: `${activeHint.maxWidth}px` } : undefined}
+                              role="status"
+                            >
                               // {activeHint.note}
                             </span>
                           )}
@@ -779,7 +790,7 @@ export function HunkCard({
                           <button
                             type="button"
                             className="line-comment-btn"
-                            aria-label={`변경 전 ${leftTarget.line}번 줄에 코멘트 추가`}
+                            aria-label={t('변경 전 {0}번 줄에 코멘트 추가', leftTarget.line)}
                             onMouseDown={(e) => {
                               e.preventDefault();
                               startLineSelect(leftTarget.side, leftTarget.line, e.shiftKey);
@@ -825,7 +836,7 @@ export function HunkCard({
                           <button
                             type="button"
                             className="line-comment-btn"
-                            aria-label={`${rightTarget.line}번 줄에 코멘트 추가`}
+                            aria-label={t('{0}번 줄에 코멘트 추가', rightTarget.line)}
                             onMouseDown={(e) => {
                               e.preventDefault();
                               startLineSelect(rightTarget.side, rightTarget.line, e.shiftKey);
@@ -903,7 +914,7 @@ export function HunkCard({
             ) : (
               <UnfoldIcon size={ICON_SIZE.xs} />
             )}
-            <span>{expanding === 'down' ? '아래 20줄 불러오는 중' : '아래 20줄 펼치기'}</span>
+            <span>{expanding === 'down' ? t('아래 20줄 불러오는 중') : t('아래 20줄 펼치기')}</span>
           </span>
         </button>
       )}

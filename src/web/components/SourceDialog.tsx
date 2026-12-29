@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { XIcon } from '@primer/octicons-react';
 import type { EnvironmentInfo, PrListItem, ReviewSession } from '../../shared/types';
@@ -25,6 +26,7 @@ export function SourceDialog({
   onOpenSettings,
   onApply,
 }: SourceDialogProps) {
+  const { t } = useLanguage();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [source, setSource] = useState<'pr' | 'git' | 'demo'>('pr');
   const [prRef, setPrRef] = useState('');
@@ -43,7 +45,7 @@ export function SourceDialog({
     fetch(`/api/prs?filter=${prFilter}`)
       .then(async (res) => {
         const data = (await res.json()) as { prs?: PrListItem[]; error?: string };
-        if (!res.ok) throw new Error(data.error ?? 'PR 목록을 불러오지 못했습니다.');
+        if (!res.ok) throw new Error(data.error ?? "PR 목록을 불러오지 못했습니다.");
         return data.prs ?? [];
       })
       .then((list) => {
@@ -52,7 +54,7 @@ export function SourceDialog({
       .catch((err) => {
         if (active) {
           setPrList([]);
-          setPrListError(err instanceof Error ? err.message : 'PR 목록 조회 실패');
+          setPrListError(err instanceof Error ? err.message : "PR 목록 조회 실패");
         }
       })
       .finally(() => {
@@ -80,7 +82,7 @@ export function SourceDialog({
   const submitSource = (nextSource: 'pr' | 'git' | 'demo', nextPrRef?: string) => {
     const ref = (nextPrRef ?? prRef).trim();
     if (nextSource === 'pr' && !ref) {
-      setError('PR 번호 또는 URL을 입력하거나 목록에서 선택하세요.');
+      setError(t('PR 번호 또는 URL을 입력하거나 목록에서 선택하세요.'));
       return;
     }
     setError(null);
@@ -108,14 +110,14 @@ export function SourceDialog({
         }}
       >
         <div className="dialog-head">
-          <h2 className="dialog-title">PR 전환</h2>
-          <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
+          <h2 className="dialog-title">{t('PR 전환')}</h2>
+          <button type="button" className="icon-btn" aria-label={t('닫기')} onClick={onClose}>
             <XIcon size={ICON_SIZE.md} />
           </button>
         </div>
 
         <div className="field">
-          <label htmlFor="pr-source-select">소스</label>
+          <label htmlFor="pr-source-select">{t('소스')}</label>
           <CustomSelect
             id="pr-source-select"
             value={source}
@@ -125,19 +127,19 @@ export function SourceDialog({
             }}
             options={[
               { value: 'pr', label: 'GitHub PR (gh CLI)' },
-              { value: 'git', label: '로컬 git diff' },
-              { value: 'demo', label: '샘플 데모 PR' },
+              { value: 'git', label: t('로컬 git diff') },
+              { value: 'demo', label: t('샘플 데모 PR') },
             ]}
           />
         </div>
 
         {source === 'pr' && (
           <div className="field">
-            <label htmlFor="pr-ref-input">PR 번호 또는 URL</label>
+            <label htmlFor="pr-ref-input">{t('PR 번호 또는 URL')}</label>
             <input
               id="pr-ref-input"
               type="text"
-              placeholder="예: 418 또는 아래 목록에서 선택"
+              placeholder={t('예: 418 또는 아래 목록에서 선택')}
               value={prRef}
               onChange={(e) => {
                 setError(null);
@@ -159,7 +161,7 @@ export function SourceDialog({
                     onOpenSettings();
                   }}
                 >
-                  변경
+                  {t('변경')}
                 </button>
               </div>
             )}
@@ -171,22 +173,22 @@ export function SourceDialog({
                   className={`pr-picker-tab${prFilter === 'review-requested' ? ' active' : ''}`}
                   onClick={() => setPrFilter('review-requested')}
                 >
-                  리뷰 요청됨
+                  {t('리뷰 요청됨')}
                 </button>
                 <button
                   type="button"
                   className={`pr-picker-tab${prFilter === 'all' ? ' active' : ''}`}
                   onClick={() => setPrFilter('all')}
                 >
-                  전체 열린 PR
+                  {t('전체 열린 PR')}
                 </button>
               </div>
               {prListLoading ? (
-                <div className="pr-picker-note">목록 불러오는 중...</div>
+                <div className="pr-picker-note">{t('목록 불러오는 중...')}</div>
               ) : prListError ? (
-                <div className="pr-picker-note">{prListError}</div>
+                <div className="pr-picker-note">{t(prListError)}</div>
               ) : prList.length === 0 ? (
-                <div className="pr-picker-note">해당 조건의 열린 PR이 없습니다.</div>
+                <div className="pr-picker-note">{t('해당 조건의 열린 PR이 없습니다.')}</div>
               ) : (
                 <ul className="pr-picker-list">
                   {prList.map((item) => (
@@ -214,25 +216,25 @@ export function SourceDialog({
 
         {source === 'git' && (
           <div className="field">
-            <label htmlFor="git-base-input">기준 브랜치 (비우면 자동 감지)</label>
+            <label htmlFor="git-base-input">{t('기준 브랜치 (비우면 자동 감지)')}</label>
             <input
               id="git-base-input"
               type="text"
-              placeholder="예: main 또는 origin/main"
+              placeholder={t('예: main 또는 origin/main')}
               value={base}
               onChange={(e) => setBase(e.target.value)}
             />
           </div>
         )}
 
-        {error && <div className="error-banner">{error}</div>}
+        {error && <div className="error-banner">{t(error)}</div>}
 
         <div className="dialog-actions">
           <Button variant="ghost" onClick={onClose}>
-            취소
+            {t('취소')}
           </Button>
           <Button type="submit" variant="primary">
-            열기
+            {t('열기')}
           </Button>
         </div>
       </form>

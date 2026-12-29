@@ -5,10 +5,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
+import { CACHE_TTL_DAYS, DEFAULT_CACHE_TTL_DAYS } from '../shared/cacheSettings.js';
 import type {
   AnalyzeProgressEvent,
   AppSettings,
   EnvironmentInfo,
+  Language,
   MergeMethod,
   ReasoningEffort,
   ReviewSession,
@@ -18,10 +20,10 @@ import { createDemoSession } from './demoData.js';
 import { describeGithubCliError, execGh } from './githubCli.js';
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
-import { buildReviewSession, type AnalyzeProgressCallback } from './aiGrouper.js';
+import { aiCliEnvironment, buildReviewSession, type AnalyzeProgressCallback } from './aiGrouper.js';
 import { readFileContextLines } from './fileContext.js';
 import { submitPrReview } from './reviewSubmitter.js';
-import { writeSeenSnapshot } from './cacheStore.js';
+import { clearMergedPrCache, pruneAnalysisCache, writeSeenSnapshot } from './cacheStore.js';
 import {
   fetchPrStatus,
   fetchPrThreads,
@@ -47,7 +49,7 @@ async function fetchEngineModels(engine: string, cwd: string): Promise<Array<{ v
     const { stdout } = await execFileAsync('agy', ['models'], {
       cwd,
       timeout: 15_000,
-      env: { ...process.env, NO_COLOR: '1' },
+      env: { ...aiCliEnvironment(), NO_COLOR: '1' },
     });
     const clean = stdout.replace(/\r/g, '\n');
     for (const line of clean.split('\n')) {
@@ -62,7 +64,7 @@ async function fetchEngineModels(engine: string, cwd: string): Promise<Array<{ v
     const { stdout } = await execFileAsync('gemini', ['--list-models'], {
       cwd,
       timeout: 15_000,
-      env: { ...process.env, NO_COLOR: '1' },
+      env: { ...aiCliEnvironment(), NO_COLOR: '1' },
     });
     for (const line of stdout.split('\n')) {
       const trimmed = line.trim();
@@ -101,7 +103,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultEngine: 'auto',
   model: '',
   reasoningEffort: 'default',
+  aiTimeoutSeconds: 180,
   useCache: true,
+  cacheTtlDays: DEFAULT_CACHE_TTL_DAYS,
 };
 
 function getSettingsPath(): string {
@@ -122,10 +126,13 @@ function normalizeSettings(raw: Partial<AppSettings>): AppSettings {
         ? (raw.reasoningEffort as ReasoningEffort)
         : 'default',
     useCache: typeof raw.useCache === 'boolean' ? raw.useCache : true,
+    cacheTtlDays: CACHE_TTL_DAYS.find((days) => days === raw.cacheTtlDays) ?? DEFAULT_CACHE_TTL_DAYS,
+    aiTimeoutSeconds:
+      raw.aiTimeoutSeconds === 300 || raw.aiTimeoutSeconds === null ? raw.aiTimeoutSeconds : 180,
   };
 }
 
-async function readSettings(): Promise<AppSettings> {
+export async function readSettings(): Promise<AppSettings> {
   try {
     const raw = await fs.readFile(getSettingsPath(), 'utf8');
     return normalizeSettings(JSON.parse(raw) as Partial<AppSettings>);
@@ -239,15 +246,50 @@ export async function startViewerServer(
   options: ServerOptions,
 ): Promise<{ url: string; close: () => Promise<void> }> {
   let activeCwd = options.cwd;
+  let currentSessionCwd = options.cwd;
   let currentSession = options.initialSession;
   let latestAnalysis = 0;
   const webDistDir = path.resolve(__dirname, '../web');
+
+  const readPrStatus = async (session: ReviewSession, cwd: string) => {
+    const status = await fetchPrStatus(session, cwd);
+    if (status.state === 'MERGED') await clearMergedPrCache(cwd, session.meta);
+    return status;
+  };
 
   const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url ?? '/', `http://127.0.0.1:${options.port}`);
 
     if (reqUrl.pathname === '/api/session' && req.method === 'GET') {
       sendJson(res, 200, currentSession);
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/pr/head' && req.method === 'GET') {
+      const session = currentSession;
+      if (
+        reqUrl.searchParams.get('session') !== session.id ||
+        session.meta.kind !== 'github-pr' ||
+        !session.meta.prUrl ||
+        !session.headSha
+      ) {
+        res.writeHead(204).end();
+        return;
+      }
+      try {
+        const { stdout } = await execGh(
+          ['pr', 'view', session.meta.prUrl, '--json', 'headRefOid', '--jq', '.headRefOid'],
+          { cwd: session.repoRoot ?? activeCwd, timeout: 8_000 },
+        );
+        const headSha = stdout.trim();
+        if (currentSession !== session || !/^[a-f\d]{40,64}$/i.test(headSha)) {
+          res.writeHead(204).end();
+          return;
+        }
+        sendJson(res, 200, { headSha });
+      } catch {
+        res.writeHead(503).end();
+      }
       return;
     }
 
@@ -311,6 +353,7 @@ export async function startViewerServer(
       try {
         const body = await readJsonBody(req);
         const saved = await writeSettings(body as Partial<AppSettings>);
+        await pruneAnalysisCache(saved.cacheTtlDays);
         sendJson(res, 200, saved);
       } catch (err) {
         sendJson(res, 400, {
@@ -444,7 +487,7 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/pr/status' && req.method === 'GET') {
       try {
-        const status = await fetchPrStatus(currentSession, options.cwd);
+        const status = await readPrStatus(currentSession, currentSessionCwd);
         sendJson(res, 200, status);
       } catch (err) {
         sendJson(res, 400, {
@@ -466,11 +509,14 @@ export async function startViewerServer(
             ? body.commitTitle.trim()
             : undefined;
         const commitBody = typeof body.commitBody === 'string' ? body.commitBody : undefined;
-        const result = await mergePr(currentSession, method, deleteBranch, options.cwd, {
+        const session = currentSession;
+        const cwd = currentSessionCwd;
+        const result = await mergePr(session, method, deleteBranch, cwd, {
           subject,
           body: commitBody,
         });
-        sendJson(res, 200, { ok: true, output: result.output });
+        const status = await readPrStatus(session, cwd).catch(() => undefined);
+        sendJson(res, 200, { ok: true, output: result.output, status });
       } catch (err) {
         sendJson(res, 400, {
           error: err instanceof Error ? err.message : 'PR 머지에 실패했습니다.',
@@ -505,8 +551,10 @@ export async function startViewerServer(
       previousSession: ReviewSession,
       cwd: string,
       onProgress?: AnalyzeProgressCallback,
+      signal?: AbortSignal,
     ): Promise<ReviewSession> => {
       const savedSettings = await readSettings();
+      signal?.throwIfAborted();
       const source = (body.source as string | undefined) ?? 'current';
       const engine =
         (body.engine as AppSettings['defaultEngine'] | undefined) ?? savedSettings.defaultEngine;
@@ -514,8 +562,22 @@ export async function startViewerServer(
         typeof body.model === 'string' ? body.model.trim() : savedSettings.model;
       const reasoningEffort =
         (body.reasoningEffort as ReasoningEffort | undefined) ?? savedSettings.reasoningEffort;
+      const language: Language = body.language === 'en' ? 'en' : 'ko';
       const noCache =
         typeof body.noCache === 'boolean' ? body.noCache : !savedSettings.useCache;
+      const analysisOptions = {
+        preferredEngine: engine,
+        model,
+        reasoningEffort,
+        aiTimeoutSeconds: savedSettings.aiTimeoutSeconds,
+        language,
+        cwd,
+        noCache,
+        cacheTtlDays: savedSettings.cacheTtlDays,
+        refreshCache: body.refreshCache === true,
+        onProgress,
+        signal,
+      };
 
       if (source === 'demo') {
         onProgress?.({ stage: 'fetch', label: '샘플 PR 불러오는 중' });
@@ -527,19 +589,14 @@ export async function startViewerServer(
         if (!prRef) {
           throw new Error('PR 번호 또는 URL을 입력하거나 목록에서 선택하세요.');
         }
-        onProgress?.({ stage: 'fetch', label: `PR ${prRef} diff 불러오는 중` });
-        const loaded = await loadGithubPrDiff(prRef, cwd);
+        onProgress?.({ stage: 'fetch', label: 'PR {0} diff 불러오는 중', labelValues: [prRef] });
+        const loaded = await loadGithubPrDiff(prRef, cwd, signal);
         const hunks = parseUnifiedDiff(loaded.rawDiff);
         return buildReviewSession({
           hunks,
           meta: loaded.meta,
-          preferredEngine: engine,
-          model,
-          reasoningEffort,
-          cwd,
+          ...analysisOptions,
           headSha: loaded.headSha,
-          noCache,
-          onProgress,
         });
       }
 
@@ -548,9 +605,10 @@ export async function startViewerServer(
           typeof body.base === 'string' && body.base.trim() ? body.base.trim() : undefined;
         onProgress?.({
           stage: 'fetch',
-          label: base ? `${base} 기준 git diff 불러오는 중` : '로컬 git diff 불러오는 중',
+          label: base ? '{0} 기준 git diff 불러오는 중' : '로컬 git diff 불러오는 중',
+          labelValues: base ? [base] : undefined,
         });
-        const loaded = await loadLocalGitDiff(cwd, { base });
+        const loaded = await loadLocalGitDiff(cwd, { base, signal });
         const hunks = parseUnifiedDiff(loaded.rawDiff);
         if (hunks.length === 0) {
           throw new Error(
@@ -560,13 +618,8 @@ export async function startViewerServer(
         return buildReviewSession({
           hunks,
           meta: loaded.meta,
-          preferredEngine: engine,
-          model,
-          reasoningEffort,
-          cwd,
+          ...analysisOptions,
           headSha: loaded.headSha,
-          noCache,
-          onProgress,
         });
       }
 
@@ -574,23 +627,24 @@ export async function startViewerServer(
       return buildReviewSession({
         hunks: existingHunks,
         meta: previousSession.meta,
-        preferredEngine: engine,
-        model,
-        reasoningEffort,
-        cwd,
+        ...analysisOptions,
         headSha: previousSession.headSha,
-        noCache,
-        onProgress,
       });
     };
 
     const executeReanalyze = async (
       body: Record<string, unknown>,
       onProgress?: AnalyzeProgressCallback,
+      signal?: AbortSignal,
     ): Promise<ReviewSession> => {
       const analysis = ++latestAnalysis;
-      const next = await buildReanalyzedSession(body, currentSession, activeCwd, onProgress);
-      if (analysis === latestAnalysis) currentSession = next;
+      const cwd = body.source === 'pr' || body.source === 'git' ? activeCwd : currentSessionCwd;
+      const next = await buildReanalyzedSession(body, currentSession, cwd, onProgress, signal);
+      signal?.throwIfAborted();
+      if (analysis === latestAnalysis) {
+        currentSession = next;
+        currentSessionCwd = cwd;
+      }
       return next;
     };
 
@@ -600,6 +654,9 @@ export async function startViewerServer(
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
       });
+      const connection = new AbortController();
+      const abortAnalysis = () => connection.abort();
+      res.once('close', abortAnalysis);
       const sendEvent = (event: AnalyzeProgressEvent) => {
         if (!res.destroyed && !res.writableEnded) {
           res.write(`data: ${JSON.stringify(event)}\n\n`);
@@ -609,7 +666,7 @@ export async function startViewerServer(
         const body = await readJsonBody(req);
         const session = await executeReanalyze(body, (p) => {
           sendEvent({ type: 'progress', ...p });
-        });
+        }, connection.signal);
         sendEvent({ type: 'done', session });
       } catch (err) {
         sendEvent({
@@ -617,6 +674,7 @@ export async function startViewerServer(
           error: err instanceof Error ? err.message : '변경 내역을 불러오지 못했습니다.',
         });
       } finally {
+        res.off('close', abortAnalysis);
         if (!res.destroyed && !res.writableEnded) res.end();
       }
       return;
@@ -675,12 +733,18 @@ export async function startViewerServer(
   const addr = server.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : options.port;
   const url = `http://127.0.0.1:${actualPort}`;
+  const pruneExpiredCache = async () => pruneAnalysisCache((await readSettings()).cacheTtlDays);
+  await pruneExpiredCache();
+  const cacheCleanup = setInterval(() => void pruneExpiredCache(), 60 * 60 * 1000);
+  cacheCleanup.unref();
 
   return {
     url,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
+    close: () => {
+      clearInterval(cacheCleanup);
+      return new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
-      }),
+      });
+    },
   };
 }

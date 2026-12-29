@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
   CheckIcon,
@@ -61,6 +62,7 @@ export function TopBar({
   mobileRailTriggerRef,
   mobileRailOpen,
 }: TopBarProps) {
+  const { t } = useLanguage();
   const [displayMenuOpen, setDisplayMenuOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -87,8 +89,8 @@ export function TopBar({
     session.meta.kind === 'github-pr' && session.meta.prNumber
       ? `#${session.meta.prNumber}`
       : session.meta.kind === 'demo'
-        ? '샘플'
-        : '로컬';
+        ? t('샘플')
+        : t('로컬');
   const branchHint =
     session.meta.baseRef && session.meta.headRef
       ? `${session.meta.headRef} → ${session.meta.baseRef}`
@@ -103,7 +105,7 @@ export function TopBar({
           className="mobile-menu-btn"
           aria-controls="review-navigation"
           aria-expanded={mobileRailOpen}
-          aria-label="기능 목록 열기"
+          aria-label={t('기능 목록 열기')}
           onClick={onToggleMobileRail}
         >
           <ThreeBarsIcon size={ICON_SIZE.md} />
@@ -115,8 +117,8 @@ export function TopBar({
           onClick={onOpenSourceDialog}
           title={
             switchingTargetLabel
-              ? `${switchingTargetLabel} 분석 중 · 클릭해서 PR 또는 소스 변경`
-              : `${cleanRepoName} · ${currentRefLabel} ${session.meta.title}\n${branchHint}\n클릭해서 PR 또는 소스 변경`
+              ? t('{0} 분석 중 · 클릭해서 PR 또는 소스 변경', switchingTargetLabel)
+              : t('{0} · {1} {2}\n{3}\n클릭해서 PR 또는 소스 변경', cleanRepoName, currentRefLabel, session.meta.title, branchHint)
           }
         >
           {switchingTargetLabel ? (
@@ -153,12 +155,12 @@ export function TopBar({
             type="button"
             className={`btn btn-ghost delta-toggle-btn${deltaOnly ? ' active' : ''}`}
             aria-pressed={deltaOnly}
-            aria-label={`새 변경 ${deltaCount}건만 보기`}
+            aria-label={t('새 변경 {0}건만 보기', deltaCount)}
             onClick={onToggleDeltaOnly}
-            title="지난번 확인한 이후 새로 바뀐 블록만 보기"
+            title={t('지난번 확인한 이후 새로 바뀐 블록만 보기')}
           >
             <GitCommitIcon size={ICON_SIZE.sm} />
-            <span className="btn-label-long">새 변경 {deltaCount}</span>
+            <span className="btn-label-long">{t('새 변경 {0}', deltaCount)}</span>
           </button>
         )}
 
@@ -167,11 +169,11 @@ export function TopBar({
           className="btn btn-ghost topbar-search-btn"
           onClick={onOpenPalette}
           disabled={Boolean(switchingTargetLabel)}
-          aria-label="빠른 검색"
-          title="빠른 검색 (⌘K)"
+          aria-label={t('빠른 검색')}
+          title={t('빠른 검색 (⌘K)')}
         >
           <SearchIcon size={14} />
-          <span className="btn-label-long">검색</span>
+          <span className="btn-label-long">{t('검색')}</span>
           <span className="shortcut-hint btn-label-long">⌘K</span>
         </button>
 
@@ -181,38 +183,38 @@ export function TopBar({
             className="btn btn-ghost"
             aria-haspopup="menu"
             aria-expanded={displayMenuOpen}
-            aria-label="화면 설정"
-            title="Diff 보기 모드 및 테마"
+            aria-label={t('화면 설정')}
+            title={t('Diff 보기 모드 및 테마')}
             onClick={() => setDisplayMenuOpen((v) => !v)}
           >
             <SlidersIcon size={ICON_SIZE.sm} />
-            <span className="btn-label-long">화면</span>
+            <span className="btn-label-long">{t('화면')}</span>
           </button>
 
           {displayMenuOpen && (
-            <div className="settings-popover" role="menu" aria-label="화면 설정">
+            <div className="settings-popover" role="menu" aria-label={t('화면 설정')}>
               <div className="popover-section">
-                <div className="popover-label">Diff 보기</div>
+                <div className="popover-label">{t('Diff 보기')}</div>
                 <div className="popover-segmented">
                   <button
                     type="button"
                     className="popover-seg-btn"
                     aria-pressed={viewMode === 'unified'}
-                    title="한 컬럼으로 이어서 보기"
+                    title={t('한 컬럼으로 이어서 보기')}
                     onClick={() => onChangeViewMode('unified')}
                   >
                     <RowsIcon size={13} />
-                    <span>Unified</span>
+                    <span>{t('한 열')}</span>
                   </button>
                   <button
                     type="button"
                     className="popover-seg-btn"
                     aria-pressed={viewMode === 'split'}
-                    title="변경 전·후를 좌우로 나란히 보기"
+                    title={t('변경 전·후를 좌우로 나란히 보기')}
                     onClick={() => onChangeViewMode('split')}
                   >
                     <ColumnsIcon size={13} />
-                    <span>Split</span>
+                    <span>{t('나란히')}</span>
                   </button>
                 </div>
               </div>
@@ -220,7 +222,7 @@ export function TopBar({
               <div className="popover-divider" />
 
               <div className="popover-section">
-                <div className="popover-label">테마</div>
+                <div className="popover-label">{t('테마')}</div>
                 <div className="popover-theme-list">
                   {THEMES.map((t) => {
                     const active = theme === t.id;
@@ -259,12 +261,12 @@ export function TopBar({
           <button
             type="button"
             className="btn btn-ghost topbar-pr-status-btn"
-            aria-label="PR 상태 및 머지"
-            title="PR 상태 · CI 체크 · 머지"
+            aria-label={t('PR 상태 및 머지')}
+            title={t('PR 상태 · CI 체크 · 머지')}
             onClick={onOpenPrStatusDialog}
           >
             <GitMergeIcon size={14} />
-            <span className="btn-label-long">PR · 머지</span>
+            <span className="btn-label-long">{t('PR · 머지')}</span>
           </button>
         )}
 
@@ -275,8 +277,8 @@ export function TopBar({
           onClick={onOpenSubmitDialog}
         >
           <CommentIcon size={ICON_SIZE.sm} />
-          <span className="btn-label-long">리뷰 제출</span>
-          <span className="btn-label-short">제출</span>
+          <span className="btn-label-long">{t('리뷰 제출')}</span>
+          <span className="btn-label-short">{t('제출')}</span>
           {!switchingTargetLabel && commentCount > 0 && (
             <span className="comment-count-badge">{commentCount}</span>
           )}

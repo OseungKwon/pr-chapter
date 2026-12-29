@@ -14,7 +14,7 @@
     "build": "npm run build:web && npm run build:cli",
     "start": "node dist/cli/index.js",
     "start:demo": "node dist/cli/index.js --demo",
-    "test": "node --import tsx --test test/githubCli.test.ts",
+    "test": "node --import tsx --test test/githubCli.test.ts test/i18n.test.ts test/aiBlockProgress.test.ts test/cacheStore.test.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.cli.json --noEmit"
   },
   "dependencies": {

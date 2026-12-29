@@ -1,33 +1,16 @@
+import { useLanguage } from '../lib/i18n';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  AlertIcon,
   ChevronRightIcon,
   FileCodeIcon,
   FilterIcon,
   GearIcon,
   GitMergeIcon,
-  SyncIcon,
   XIcon,
 } from '@primer/octicons-react';
 import { ICON_SIZE } from './ui';
 import { OVERVIEW_GROUP_ID } from './PrOverview';
 import type { FeatureGroup, ReviewSession } from '../../shared/types';
-
-function summarizeFallbackReason(raw: string): string {
-  const lower = raw.toLowerCase();
-  const engineMatch = raw.match(/\b(claude|gemini|codex|agy)\b/i);
-  const engine = engineMatch ? engineMatch[1] : 'AI';
-  if (lower.includes('oauth') || lower.includes('authenticate') || lower.includes('login')) {
-    return `${engine} 인증이 만료되었습니다`;
-  }
-  if (lower.includes('timed out') || lower.includes('timeout')) {
-    return `${engine} 응답 시간이 초과되었습니다`;
-  }
-  if (lower.includes('json') || lower.includes('parse')) {
-    return `${engine} 응답 형식을 읽지 못했습니다`;
-  }
-  return `${engine} CLI 실행에 실패했습니다`;
-}
 
 interface SidebarRailProps {
   session: ReviewSession;
@@ -37,7 +20,6 @@ interface SidebarRailProps {
   switchingTargetLabel?: string | null;
   onSelectGroup: (id: string, hunkId?: string) => void;
   onCloseMobile: () => void;
-  onRetryAi?: () => void;
   onOpenSettingsDialog?: () => void;
   onOpenPrStatusDialog?: () => void;
 }
@@ -50,12 +32,11 @@ export function SidebarRail({
   switchingTargetLabel,
   onSelectGroup,
   onCloseMobile,
-  onRetryAi,
   onOpenSettingsDialog,
   onOpenPrStatusDialog,
 }: SidebarRailProps) {
+  const { t } = useLanguage();
   const [railMode, setRailMode] = useState<'feature' | 'file'>('feature');
-  const [showErrorDetail, setShowErrorDetail] = useState(false);
   const coverageId = useId();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const railRef = useRef<HTMLElement>(null);
@@ -78,8 +59,7 @@ export function SidebarRail({
   const coverageSummary = (
     <span className="coverage-line" id={coverageId}>
       <span className="coverage-main">
-        <strong>{session.coverage.mappedHunks}/{session.coverage.totalHunks}</strong>{' '}
-        hunks · 매핑 <span className="coverage-pct">{coveragePct}%</span>
+        <strong>{session.coverage.mappedHunks}/{session.coverage.totalHunks}</strong>{' '}{t('hunks · 매핑')}{' '}<span className="coverage-pct">{coveragePct}%</span>
       </span>
       <span className="coverage-delta">
         <span className="stat-add">+{session.coverage.totalAdditions}</span>
@@ -116,7 +96,7 @@ export function SidebarRail({
           map.set(h.filePath, {
             filePath: h.filePath,
             groupId: g.id,
-            groupTitle: g.kind === 'noise' ? '노이즈' : g.title,
+            groupTitle: g.kind === 'noise' ? t('노이즈') : g.title,
             firstHunkId: hid,
             hunkCount: 1,
             additions: h.additions,
@@ -127,7 +107,7 @@ export function SidebarRail({
     }
 
     return Array.from(map.values()).sort((a, b) => a.filePath.localeCompare(b.filePath));
-  }, [session]);
+  }, [session, t]);
 
   const renderItem = (group: FeatureGroup) => {
     const isActive = group.id === activeGroupId;
@@ -159,11 +139,11 @@ export function SidebarRail({
 
         <div className="group-item-meta">
           {group.kind === 'noise' ? (
-            <span>자동 분리됨</span>
+            <span>{t('자동 분리됨')}</span>
           ) : (
             <span>
-              로직 {group.logicHunkIds.length}
-              {group.testHunkIds.length > 0 ? ` · 테스트 ${group.testHunkIds.length}` : ''}
+              {t('로직 {0}', group.logicHunkIds.length)}
+              {group.testHunkIds.length > 0 ? t(' · 테스트 {0}', group.testHunkIds.length) : ''}
             </span>
           )}
         </div>
@@ -178,7 +158,7 @@ export function SidebarRail({
         id="review-navigation"
         ref={railRef}
         className={`rail${mobileOpen ? ' open' : ''}`}
-        aria-label="기능별 변경 목록"
+        aria-label={t('기능별 변경 목록')}
         role={mobileOpen ? 'dialog' : undefined}
         aria-modal={mobileOpen || undefined}
         inert={isMobileViewport && !mobileOpen}
@@ -203,13 +183,13 @@ export function SidebarRail({
             <span className="brand-name">pr-chapter</span>
             {mobileOpen && (
               <button ref={closeButtonRef} type="button" className="icon-btn rail-close-btn"
-                aria-label="기능 목록 닫기" onClick={onCloseMobile}>
+                aria-label={t('기능 목록 닫기')} onClick={onCloseMobile}>
                 <XIcon size={ICON_SIZE.sm} />
               </button>
             )}
             {!switchingTargetLabel && session.meta.isSynthetic && !mobileOpen && (
               <div className="brand-tags">
-                <span className="synthetic-pill">샘플</span>
+                <span className="synthetic-pill">{t('샘플')}</span>
               </div>
             )}
           </div>
@@ -217,7 +197,7 @@ export function SidebarRail({
           {switchingTargetLabel ? (
             <>
               <h2 className="pr-heading">{switchingTargetLabel}</h2>
-              <div className="pr-sub">새 변경 내역 분석 중...</div>
+              <div className="pr-sub">{t('새 변경 내역 분석 중...')}</div>
             </>
           ) : (
             <>
@@ -227,7 +207,7 @@ export function SidebarRail({
                 <button
                   type="button"
                   className={`rail-overview-btn${isOverviewActive ? ' active' : ''}`}
-                  aria-label="PR 개요"
+                  aria-label={t('PR 개요')}
                   aria-describedby={coverageId}
                   aria-current={isOverviewActive ? 'page' : undefined}
                   onClick={() => {
@@ -236,7 +216,7 @@ export function SidebarRail({
                   }}
                 >
                   <span className="rail-overview-label">
-                    PR 개요
+                    {t('PR 개요')}
                     <ChevronRightIcon size={ICON_SIZE.xs} aria-hidden="true" />
                   </span>
                   {coverageSummary}
@@ -256,14 +236,14 @@ export function SidebarRail({
           </div>
         ) : (
           <>
-        <div className="rail-tabs" role="group" aria-label="목록 보기 방식">
+        <div className="rail-tabs" role="group" aria-label={t('목록 보기 방식')}>
           <button
             type="button"
             aria-pressed={railMode === 'feature'}
             className={`rail-tab${railMode === 'feature' ? ' active' : ''}`}
             onClick={() => setRailMode('feature')}
           >
-            기능별 {featureGroups.length}
+            {t('기능별 {0}', featureGroups.length)}
           </button>
           <button
             type="button"
@@ -271,7 +251,7 @@ export function SidebarRail({
             className={`rail-tab${railMode === 'file' ? ' active' : ''}`}
             onClick={() => setRailMode('file')}
           >
-            파일별 {fileEntries.length}
+            {t('파일별 {0}', fileEntries.length)}
           </button>
         </div>
 
@@ -322,40 +302,6 @@ export function SidebarRail({
         )}
 
         <div className="rail-footer">
-          {!switchingTargetLabel && session.aiFallbackReason && (
-            <div className="rail-fallback-card" role="status">
-              <div className="rail-fallback-head">
-                <AlertIcon size={ICON_SIZE.xs} className="rail-fallback-icon" />
-                <span className="rail-fallback-title">
-                  {summarizeFallbackReason(session.aiFallbackReason)}
-                </span>
-              </div>
-              <div className="rail-fallback-actions">
-                {onRetryAi && (
-                  <button type="button" className="rail-inline-btn" onClick={onRetryAi}>
-                    <SyncIcon size={ICON_SIZE.xs} />
-                    <span>재시도</span>
-                  </button>
-                )}
-                {onOpenSettingsDialog && (
-                  <button type="button" className="rail-inline-btn" onClick={onOpenSettingsDialog}>
-                    엔진 변경
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="rail-inline-btn muted"
-                  onClick={() => setShowErrorDetail((v) => !v)}
-                >
-                  {showErrorDetail ? '닫기' : '상세'}
-                </button>
-              </div>
-              {showErrorDetail && (
-                <pre className="rail-fallback-detail">{session.aiFallbackReason}</pre>
-              )}
-            </div>
-          )}
-
           <div className="rail-footer-bar">
             <div className="rail-footer-actions">
               {!switchingTargetLabel && session.meta.kind === 'github-pr' && onOpenPrStatusDialog && (
@@ -368,21 +314,21 @@ export function SidebarRail({
                   }}
                 >
                   <GitMergeIcon size={ICON_SIZE.xs} />
-                  <span>PR · 머지</span>
+                  <span>{t('PR · 머지')}</span>
                 </button>
               )}
               {onOpenSettingsDialog && (
                 <button
                   type="button"
                   className="rail-util-btn"
-                  title="저장소 · AI · 단축키 설정"
+                  title={t('저장소 · AI · 단축키 설정')}
                   onClick={() => {
                     if (mobileOpen) onCloseMobile();
                     onOpenSettingsDialog();
                   }}
                 >
                   <GearIcon size={ICON_SIZE.xs} />
-                  <span>설정</span>
+                  <span>{t('설정')}</span>
                 </button>
               )}
             </div>

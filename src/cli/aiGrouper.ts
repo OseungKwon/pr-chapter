@@ -1,13 +1,20 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { homedir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { githubCliEnvironment } from './githubCli.js';
 import crypto from 'node:crypto';
+import type { CacheTtlDays } from '../shared/cacheSettings.js';
 import type {
+  AiBlockProgress,
   AiEngineId,
+  AiTimeoutSeconds,
   AnalyzeStageId,
   CoverageReport,
   DiffHunk,
   FeatureGroup,
   HunkLayer,
+  Language,
   PrSourceMeta,
   ReasoningEffort,
   ReviewSession,
@@ -16,10 +23,14 @@ import type {
 export type AnalyzeProgressCallback = (event: {
   stage: AnalyzeStageId;
   label: string;
+  labelValues?: Array<string | number>;
   detail?: string;
+  detailValues?: Array<string | number>;
   receivedBytes?: number;
   logChunk?: string;
+  aiBlocks?: AiBlockProgress;
 }) => void;
+import { trackAiBlocks } from './aiBlockProgress.js';
 import {
   computeDiffHash,
   computeHunkFingerprint,
@@ -52,12 +63,21 @@ const ENGINE_LABELS: Record<AiEngineId, string> = {
   demo: '합성 데모 PR (샘플)',
 };
 
+export function aiCliEnvironment(): NodeJS.ProcessEnv {
+  const env = githubCliEnvironment();
+  const paths = (env.PATH || '/usr/bin:/bin').split(delimiter);
+  // Background launches can omit the active Node installation's bin directory.
+  const searchPath = [...new Set([...paths, dirname(process.execPath), join(homedir(), '.local', 'bin')])];
+  return { ...env, PATH: searchPath.join(delimiter) };
+}
+
 export async function detectAvailableCliEngines(): Promise<Array<'agy' | 'claude' | 'gemini' | 'codex'>> {
   const candidates: Array<'agy' | 'claude' | 'gemini' | 'codex'> = ['agy', 'claude', 'codex', 'gemini'];
+  const env = aiCliEnvironment();
   const checks = await Promise.all(
     candidates.map(async (bin) => {
       try {
-        await execFileAsync('which', [bin]);
+        await execFileAsync('which', [bin], { env });
         return bin;
       } catch {
         return null;
@@ -95,7 +115,9 @@ function buildPrompt(
   meta: PrSourceMeta,
   edges: string[],
   hunkSymbols: Map<string, string[]>,
+  language: Language,
 ): string {
+  const outputLanguage = language === 'en' ? 'English' : 'Korean';
   const compact = hunks.map((h) => ({
     id: h.id,
     filePath: h.filePath,
@@ -123,7 +145,8 @@ function buildPrompt(
 
   return [
     '당신은 코드 리뷰어가 PR을 기능 흐름별로 빠르게 읽을 수 있도록 변경 블록(hunk)을 묶어주는 도우미입니다.',
-    '코드 품질을 평가하거나 장황한 리뷰 코멘트를 쓰지 마세요. 오직 기능 단위 묶음과 1~2문장의 담백한 한국어 요약, 그리고 주요 함수/심볼의 짧은 역할 설명만 작성하세요.',
+    '코드 품질을 평가하거나 장황한 리뷰 코멘트를 쓰지 마세요. 기능 단위 묶음과 1~2문장의 짧은 요약, 주요 함수/심볼의 역할 설명만 작성하세요.',
+    `Write every group title, group summary, and symbol description in ${outputLanguage}. Preserve file paths and code identifiers.`,
     '',
     ...contextLines,
     '',
@@ -132,9 +155,9 @@ function buildPrompt(
     '2. isTest가 true인 hunk는 관련된 기능 그룹의 testHunkIds에 넣으세요.',
     '3. isTest가 false인 hunk는 해당 기능 그룹의 logicHunkIds에 넣으세요.',
     '4. 그룹은 2~6개 사이로, 리뷰어가 읽기 좋은 기능 흐름 순서대로 정렬하세요.',
-    '5. symbolNotes에는 입력 hunk의 symbols 중 핵심 함수/타입/인터페이스의 역할을 한 문장(35자 내외) 한국어로 적으세요.',
+    '5. symbolNotes에는 입력 hunk의 symbols 중 핵심 함수/타입/인터페이스의 역할을 한 문장으로 적으세요.',
     '6. 반드시 아래 JSON 형식만 출력하고 마크다운 코드펜스나 부가 설명을 붙이지 마세요.',
-    '{"groups":[{"title":"짧은 기능 제목","summary":"이 기능에서 무엇을 어떻게 바꿨는지 1~2문장","logicHunkIds":["hunk-1"],"testHunkIds":["hunk-2"]}],"symbolNotes":{"handlePaymentWebhook":"Redis 락으로 중복 결제 웹훅을 차단하고 실패 시 재시도 큐에 적재"}}',
+    '{"groups":[{"title":"<title>","summary":"<summary>","logicHunkIds":["hunk-1"],"testHunkIds":["hunk-2"]}],"symbolNotes":{"handlePaymentWebhook":"<description>"}}',
     '',
     '입력 hunk 목록:',
     JSON.stringify(compact, null, 2),
@@ -164,18 +187,27 @@ function runCliSubprocess(
   engine: 'agy' | 'claude' | 'gemini' | 'codex',
   prompt: string,
   cwd: string,
-  options?: { model?: string; reasoningEffort?: ReasoningEffort; onProgress?: AnalyzeProgressCallback },
+  options: {
+    model?: string;
+    reasoningEffort?: ReasoningEffort;
+    aiTimeoutSeconds: AiTimeoutSeconds;
+    expectedIds: ReadonlySet<string>;
+    onProgress?: AnalyzeProgressCallback;
+    signal?: AbortSignal;
+  },
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    const { aiTimeoutSeconds, onProgress, signal } = options;
+    signal?.throwIfAborted();
     const useStdin = engine === 'claude' || engine === 'codex';
-    const model = options?.model?.trim();
+    const model = options.model?.trim();
     const effort =
-      options?.reasoningEffort && options.reasoningEffort !== 'default'
+      options.reasoningEffort && options.reasoningEffort !== 'default'
         ? options.reasoningEffort
         : undefined;
     let args: string[];
     if (engine === 'agy') {
-      args = ['-p', prompt, '--output-format', 'text', '--print-timeout', '90s'];
+      args = ['-p', prompt, '--output-format', 'text', '--print-timeout', '0'];
       if (model) args.push('--model', model);
     } else if (engine === 'claude') {
       args = ['-p', '--output-format', 'text'];
@@ -192,15 +224,18 @@ function runCliSubprocess(
 
     const child = spawn(engine, args, {
       cwd,
+      signal,
+      killSignal: 'SIGKILL',
       stdio: [useStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       env: {
-        ...process.env,
+        ...aiCliEnvironment(),
         NO_COLOR: '1',
         TERM: process.env.TERM && process.env.TERM !== 'dumb' ? process.env.TERM : 'xterm-256color',
       },
     });
 
     if (useStdin) {
+      child.stdin?.on('error', reject);
       child.stdin?.write(prompt);
       child.stdin?.end();
     }
@@ -209,34 +244,41 @@ function runCliSubprocess(
     let stderr = '';
     let receivedBytes = 0;
     let lastEmitAt = 0;
-    const emitChunk = (streamLabel: 'stdout' | 'stderr', chunk: Buffer) => {
-      receivedBytes += chunk.byteLength;
-      if (!options?.onProgress) return;
+    const observeBlocks = onProgress && trackAiBlocks(options.expectedIds);
+    const emitChunk = (streamLabel: 'stdout' | 'stderr', chunk: string) => {
+      receivedBytes += Buffer.byteLength(chunk);
+      if (!onProgress || signal?.aborted) return;
+      const aiBlocks = streamLabel === 'stdout' ? observeBlocks?.(chunk) : undefined;
       const now = Date.now();
-      const text = chunk.toString('utf8').replace(/\r/g, '\n').trim();
+      const text = chunk.replace(/\r/g, '\n').trim();
       const snippet = text.length > 240 ? text.slice(-240) : text;
-      if (now - lastEmitAt < 180 && !snippet) return;
+      if (now - lastEmitAt < 180 && !snippet && !aiBlocks) return;
       lastEmitAt = now;
-      options.onProgress({
+      onProgress({
         stage: 'ai',
-        label: `${engine} CLI 응답 수신 중`,
-        detail: `${(receivedBytes / 1024).toFixed(1)} KB 수신`,
+        label: '{0} CLI 응답 수신 중',
+        labelValues: [engine],
+        detail: '{0} KB 수신',
+        detailValues: [(receivedBytes / 1024).toFixed(1)],
         receivedBytes,
+        aiBlocks,
         logChunk: snippet ? `[${streamLabel}] ${snippet}` : undefined,
       });
     };
 
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      reject(new Error(`${engine} CLI timed out after 90s`));
-    }, 90_000);
+    const timer = aiTimeoutSeconds === null
+      ? undefined
+      : setTimeout(() => {
+          child.kill('SIGKILL');
+          reject(new Error(`${engine} CLI timed out after ${aiTimeoutSeconds}s`));
+        }, aiTimeoutSeconds * 1000);
 
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
       emitChunk('stdout', chunk);
     });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr += chunk;
       emitChunk('stderr', chunk);
     });
     child.on('error', (err) => {
@@ -282,17 +324,17 @@ function extractJsonResponse(rawOutput: string): RawAiResponse | null {
   }
 }
 
-function domainKeyForPath(filePath: string): string {
+function domainKeyForPath(filePath: string): string | undefined {
   const parts = filePath.split('/').filter(Boolean);
-  if (parts.length <= 1) return '루트 설정';
+  if (parts.length <= 1) return undefined;
   if (parts[0] === 'src' || parts[0] === 'app' || parts[0] === 'packages') {
     return parts[1] ?? parts[0];
   }
   return parts[0];
 }
 
-function groupHeuristically(nonNoiseHunks: DiffHunk[]): FeatureGroup[] {
-  const buckets = new Map<string, { logic: DiffHunk[]; test: DiffHunk[] }>();
+function groupHeuristically(nonNoiseHunks: DiffHunk[], language: Language): FeatureGroup[] {
+  const buckets = new Map<string | undefined, { logic: DiffHunk[]; test: DiffHunk[] }>();
 
   for (const h of nonNoiseHunks) {
     const key = domainKeyForPath(h.filePath);
@@ -312,14 +354,23 @@ function groupHeuristically(nonNoiseHunks: DiffHunk[]): FeatureGroup[] {
     const fileSet = new Set([...bucket.logic, ...bucket.test].map((h) => h.filePath.split('/').pop()));
     const filesLabel = Array.from(fileSet).slice(0, 3).join(', ');
     const moreCount = Math.max(0, fileSet.size - 3);
-    const suffix = moreCount > 0 ? ` 외 ${moreCount}개 파일` : '';
+    const english = language === 'en';
+    const suffix = moreCount > 0 ? (english ? ` and ${moreCount} more` : ` 외 ${moreCount}개 파일`) : '';
+    const { length: logicCount } = bucket.logic;
+    const { length: testCount } = bucket.test;
+    const title = english
+      ? (domain ? `Changes in ${domain}` : 'Root-level changes')
+      : `${domain ?? '루트 설정'} 영역 변경`;
+    const summary = english
+      ? `Changes in ${filesLabel}${suffix} (logic: ${logicCount}, tests: ${testCount}).`
+      : `${filesLabel}${suffix}에서 핵심 로직 ${logicCount}개 블록${
+          testCount > 0 ? `과 관련 테스트 ${testCount}개 블록` : ''
+        }을 수정했습니다.`;
 
     groups.push({
       id: `grp-${idx}`,
-      title: `${domain} 영역 변경`,
-      summary: `${filesLabel}${suffix}에서 핵심 로직 ${bucket.logic.length}개 블록${
-        bucket.test.length > 0 ? `과 관련 테스트 ${bucket.test.length}개 블록` : ''
-      }을 수정했습니다.`,
+      title,
+      summary,
       kind: 'feature',
       logicHunkIds: bucket.logic.map((h) => h.id),
       testHunkIds: bucket.test.map((h) => h.id),
@@ -344,6 +395,7 @@ function sortByLayer(ids: string[], hunkMap: Record<string, DiffHunk>): string[]
 export function enforceCompleteMapping(
   rawGroups: FeatureGroup[],
   allHunks: DiffHunk[],
+  language: Language = 'ko',
 ): { groups: FeatureGroup[]; coverage: CoverageReport } {
   const hunkMap: Record<string, DiffHunk> = {};
   for (const h of allHunks) hunkMap[h.id] = h;
@@ -400,8 +452,10 @@ export function enforceCompleteMapping(
   if (missedLogic.length > 0 || missedTest.length > 0) {
     normalized.push({
       id: `grp-unassigned`,
-      title: '기타 변경사항',
-      summary: '자동 분류에서 누락되지 않도록 별도로 모은 나머지 변경 블록입니다.',
+      title: language === 'en' ? 'Other changes' : '기타 변경사항',
+      summary: language === 'en'
+        ? 'Changes left over after automatic grouping.'
+        : '자동 분류에서 누락되지 않도록 별도로 모은 나머지 변경 블록입니다.',
       kind: 'feature',
       logicHunkIds: sortByLayer(missedLogic, hunkMap),
       testHunkIds: sortByLayer(missedTest, hunkMap),
@@ -412,9 +466,10 @@ export function enforceCompleteMapping(
   if (noiseIds.length > 0) {
     normalized.push({
       id: 'grp-noise',
-      title: '노이즈 · 이동/리네이밍/포매팅',
-      summary:
-        '동작에 영향이 없는 코드 이동, 단순 변수 리네이밍, 공백·포매팅, import 정리, 잠금파일 변경을 한곳에 모았습니다.',
+      title: language === 'en' ? 'Noise · moves, renames, and formatting' : '노이즈 · 이동/리네이밍/포매팅',
+      summary: language === 'en'
+        ? 'Code moves, simple renames, whitespace, import cleanup, and lockfile changes.'
+        : '동작에 영향이 없는 코드 이동, 단순 변수 리네이밍, 공백·포매팅, import 정리, 잠금파일 변경을 한곳에 모았습니다.',
       kind: 'noise',
       logicHunkIds: [],
       testHunkIds: [],
@@ -441,17 +496,25 @@ export async function buildReviewSession(params: {
   preferredEngine: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
   model?: string;
   reasoningEffort?: ReasoningEffort;
+  aiTimeoutSeconds?: AiTimeoutSeconds;
+  language?: Language;
   cwd: string;
   headSha?: string;
   noCache?: boolean;
+  cacheTtlDays?: CacheTtlDays;
+  refreshCache?: boolean;
   onProgress?: AnalyzeProgressCallback;
+  signal?: AbortSignal;
 }): Promise<ReviewSession> {
-  const { hunks, meta, preferredEngine, model, reasoningEffort, cwd, headSha, noCache, onProgress } = params;
+  const { hunks, meta, preferredEngine, model, reasoningEffort, cwd, headSha, noCache, onProgress, signal } = params;
+  const { aiTimeoutSeconds = 180, language = 'ko', refreshCache, cacheTtlDays } = params;
+  signal?.throwIfAborted();
   const uniqueFiles = new Set(hunks.map((h) => h.filePath)).size;
   onProgress?.({
     stage: 'parse',
     label: '심볼 그래프 · 호출부 분석 중',
-    detail: `${uniqueFiles}개 파일 · ${hunks.length}개 hunk`,
+    detail: '{0}개 파일 · {1}개 hunk',
+    detailValues: [uniqueFiles, hunks.length],
   });
   const availableCliEngines = await detectAvailableCliEngines();
   const symbolGraph = buildSymbolGraph(hunks);
@@ -459,7 +522,8 @@ export async function buildReviewSession(params: {
     ...h,
     symbols: symbolGraph.hunkSymbols.get(h.id) ?? h.symbols,
   }));
-  const enrichedHunks = await attachExternalCallers(withSymbols, cwd);
+  const enrichedHunks = await attachExternalCallers(withSymbols, cwd, signal);
+  signal?.throwIfAborted();
   const nonNoiseHunks = enrichedHunks.filter((h) => !h.isNoise);
   const diffHash = computeDiffHash(enrichedHunks);
 
@@ -473,17 +537,18 @@ export async function buildReviewSession(params: {
 
   const existingComments =
     meta.kind === 'github-pr' && meta.prNumber
-      ? await fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl)
+      ? await fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal)
       : undefined;
 
   const prKey = meta.prNumber ? `pr-${meta.prNumber}` : meta.headRef ?? meta.title;
   const prevSeen = await readSeenSnapshot(cwd, prKey);
+  const seenFingerprints = new Set(prevSeen?.hunkFingerprints);
   const delta = prevSeen
     ? {
         previousSha: prevSeen.headSha,
         previousSeenAt: prevSeen.seenAt,
         changedHunkIds: enrichedHunks
-          .filter((h) => !prevSeen.hunkFingerprints.includes(computeHunkFingerprint(h)))
+          .filter((h) => !seenFingerprints.has(computeHunkFingerprint(h)))
           .map((h) => h.id),
       }
     : undefined;
@@ -497,11 +562,18 @@ export async function buildReviewSession(params: {
           ? preferredEngine
           : null;
 
-  const cacheEngineKey = targetCli ?? 'heuristic';
+  signal?.throwIfAborted();
+  // Keep existing Korean entries readable. English sessions are stored separately.
+  const cacheSuffix = language === 'en' ? '-en' : '';
+  const cacheEngineKey = `${targetCli ?? 'heuristic'}${cacheSuffix}`;
+  const unavailableEngineReason =
+    !targetCli && preferredEngine !== 'auto' && preferredEngine !== 'none'
+      ? `${preferredEngine} CLI를 서버 실행 환경에서 찾을 수 없어 규칙 기반으로 분석했습니다.`
+      : undefined;
 
-  if (!noCache && enrichedHunks.length > 0) {
+  if (!noCache && !refreshCache && enrichedHunks.length > 0) {
     onProgress?.({ stage: 'cache', label: '로컬 분석 캐시 확인 중' });
-    const cachedSession = await readCachedSession(cwd, diffHash, cacheEngineKey);
+    const cachedSession = await readCachedSession(cwd, diffHash, cacheEngineKey, meta, cacheTtlDays);
     if (cachedSession) {
       onProgress?.({ stage: 'cache', label: '캐시 적중', detail: '이전 분석 결과 불러옴' });
       const mergedHunks: Record<string, DiffHunk> = {};
@@ -509,6 +581,7 @@ export async function buildReviewSession(params: {
       const groupsWithRisk = attachRiskSignals(cachedSession.groups, mergedHunks);
       return {
         ...cachedSession,
+        aiFallbackReason: unavailableEngineReason,
         meta,
         repoRoot,
         headSha: headSha ?? cachedSession.headSha,
@@ -525,7 +598,7 @@ export async function buildReviewSession(params: {
   let chosenEngine: AiEngineId = 'heuristic';
   let groups: FeatureGroup[] = [];
   let symbolNotes: Record<string, string> | undefined;
-  let aiFallbackReason: string | undefined;
+  let aiFallbackReason = unavailableEngineReason;
 
   if (targetCli && nonNoiseHunks.length > 0) {
     try {
@@ -534,17 +607,25 @@ export async function buildReviewSession(params: {
         meta,
         symbolGraph.edges,
         symbolGraph.hunkSymbols,
+        language,
       );
       onProgress?.({
         stage: 'ai',
-        label: `${targetCli} CLI 실행 중`,
-        detail: `${nonNoiseHunks.length}개 핵심 hunk · 최대 90s`,
+        label: '{0} CLI 실행 중',
+        labelValues: [targetCli],
+        detail: aiTimeoutSeconds === null ? '{0}개 핵심 hunk' : '{0}개 핵심 hunk · 최대 {1}초',
+        detailValues: aiTimeoutSeconds === null
+          ? [nonNoiseHunks.length]
+          : [nonNoiseHunks.length, aiTimeoutSeconds],
         receivedBytes: 0,
       });
       const raw = await runCliSubprocess(targetCli, prompt, cwd, {
         model,
         reasoningEffort,
+        aiTimeoutSeconds,
+        expectedIds: new Set(nonNoiseHunks.map((hunk) => hunk.id)),
         onProgress,
+        signal,
       });
       onProgress?.({
         stage: 'validate',
@@ -555,7 +636,7 @@ export async function buildReviewSession(params: {
         chosenEngine = targetCli;
         groups = extracted.groups.map((g, idx) => ({
           id: `grp-${idx + 1}`,
-          title: (g.title ?? `기능 그룹 ${idx + 1}`).trim(),
+          title: g.title?.trim() || (language === 'en' ? `Feature group ${idx + 1}` : `기능 그룹 ${idx + 1}`),
           summary: (g.summary ?? '').trim(),
           kind: 'feature' as const,
           logicHunkIds: Array.isArray(g.logicHunkIds) ? g.logicHunkIds : [],
@@ -575,9 +656,10 @@ export async function buildReviewSession(params: {
         aiFallbackReason = `${targetCli} 응답 JSON 파싱 실패`;
       }
     } catch (err) {
+      signal?.throwIfAborted();
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.toLowerCase().includes('timed out')) {
-        aiFallbackReason = `${targetCli} CLI 응답 시간 초과 (90s)`;
+      if (msg === `${targetCli} CLI timed out after ${aiTimeoutSeconds}s`) {
+        aiFallbackReason = `${targetCli} CLI 응답 시간 초과 (${aiTimeoutSeconds}s)`;
       } else {
         const short = msg.replace(/\s+/g, ' ').trim().slice(0, 90);
         aiFallbackReason = short ? `${targetCli} CLI 실패: ${short}` : `${targetCli} CLI 실행 실패`;
@@ -585,16 +667,17 @@ export async function buildReviewSession(params: {
     }
   }
 
+  signal?.throwIfAborted();
   if (groups.length === 0) {
     chosenEngine = 'heuristic';
     onProgress?.({
       stage: 'validate',
       label: '규칙 기반 그룹핑 및 매핑 중',
     });
-    groups = groupHeuristically(nonNoiseHunks);
+    groups = groupHeuristically(nonNoiseHunks, language);
   }
 
-  const { groups: mappedGroups, coverage } = enforceCompleteMapping(groups, enrichedHunks);
+  const { groups: mappedGroups, coverage } = enforceCompleteMapping(groups, enrichedHunks, language);
   const hunkRecord: Record<string, DiffHunk> = {};
   for (const h of enrichedHunks) hunkRecord[h.id] = h;
   const finalGroups = attachRiskSignals(mappedGroups, hunkRecord);
@@ -619,8 +702,8 @@ export async function buildReviewSession(params: {
     delta,
   };
 
-  if (enrichedHunks.length > 0) {
-    await writeCachedSession(cwd, diffHash, chosenEngine, session);
+  if (!noCache && enrichedHunks.length > 0) {
+    await writeCachedSession(cwd, diffHash, `${chosenEngine}${cacheSuffix}`, session, cacheTtlDays);
   }
 
   return session;

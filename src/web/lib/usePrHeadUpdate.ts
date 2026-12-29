@@ -1,0 +1,52 @@
+import { useEffect, useState } from 'react';
+import type { ReviewSession } from '../../shared/types';
+
+const PR_HEAD_INTERVAL_MS = 45_000;
+
+export function usePrHeadUpdate(session: ReviewSession | null, analyzing: boolean) {
+  const sessionId = session?.id;
+  const headSha = session?.headSha;
+  const canCheck = session?.meta.kind === 'github-pr' && Boolean(session.meta.prUrl);
+  const [remote, setRemote] = useState<{ sessionId: string; sha: string } | null>(null);
+  const [dismissed, setDismissed] = useState<{ sessionId: string; sha: string } | null>(null);
+
+  useEffect(() => {
+    if (!sessionId || !headSha || !canCheck || analyzing) return;
+    const request = new AbortController();
+    let checking = false;
+
+    const check = async () => {
+      if (document.visibilityState !== 'visible' || checking) return;
+      checking = true;
+      try {
+        const params = new URLSearchParams({ session: sessionId });
+        const response = await fetch(`/api/pr/head?${params}`, { signal: request.signal });
+        if (response.status !== 200) return;
+        const head = await response.json() as { headSha: string };
+        if (!request.signal.aborted) setRemote({ sessionId, sha: head.headSha });
+      } catch {
+        // A failed background check leaves the open review and notification in place.
+      } finally {
+        checking = false;
+      }
+    };
+
+    void check();
+    const timer = window.setInterval(check, PR_HEAD_INTERVAL_MS);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      request.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [sessionId, headSha, canCheck, analyzing]);
+
+  const update = remote && canCheck && !analyzing && remote.sessionId === sessionId &&
+    remote.sha !== headSha &&
+    !(remote.sessionId === dismissed?.sessionId && remote.sha === dismissed.sha)
+    ? remote
+    : null;
+  return { update, dismiss: () => setDismissed(update) };
+}

@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileCodeIcon,
@@ -24,6 +25,7 @@ interface CommandPaletteProps {
 }
 
 export function CommandPalette({ open, session, onClose, onSelect }: CommandPaletteProps) {
+  const { t } = useLanguage();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
@@ -116,8 +118,8 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
             ref={inputRef}
             type="text"
             className="palette-input"
-            aria-label="기능 그룹, 파일 경로, 코드 심볼 검색"
-            placeholder="기능 그룹, 파일 경로, 코드 심볼 검색..."
+            aria-label={t('기능 그룹, 파일 경로, 코드 심볼 검색')}
+            placeholder={t('기능 그룹, 파일 경로, 코드 심볼 검색...')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -133,14 +135,14 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
               }
             }}
           />
-          <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label={t('닫기')} onClick={onClose}>
             <XIcon size={15} />
           </button>
         </div>
 
-        <div className="palette-results" role="listbox" aria-label="검색 결과">
+        <div className="palette-results" role="listbox" aria-label={t('검색 결과')}>
           {filtered.length === 0 ? (
-            <div className="palette-empty">일치하는 기능이나 파일이 없습니다.</div>
+            <div className="palette-empty">{t('일치하는 기능이나 파일이 없습니다.')}</div>
           ) : (
             filtered.map((item, idx) => (
               <button

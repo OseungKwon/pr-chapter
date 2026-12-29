@@ -1,3 +1,5 @@
+import { useLanguage } from './lib/i18n';
+import { DEFAULT_CACHE_TTL_DAYS } from '../shared/cacheSettings';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AnalyzeProgressEvent,
@@ -21,6 +23,7 @@ import {
   saveTheme,
   saveViewMode,
 } from './lib/storage';
+import { usePrHeadUpdate } from './lib/usePrHeadUpdate';
 import { SidebarRail } from './components/SidebarRail';
 import { TopBar } from './components/TopBar';
 import { FeatureBrief } from './components/FeatureBrief';
@@ -33,10 +36,12 @@ import { ReviewSubmitDialog } from './components/ReviewSubmitDialog';
 import { PrStatusDialog } from './components/PrStatusDialog';
 import { OVERVIEW_GROUP_ID, PrOverview } from './components/PrOverview';
 import { AnalyzeProgress, type AnalyzeProgressState } from './components/AnalyzeProgress';
+import { AiFallbackBanner } from './components/AiFallbackBanner';
 
 export function App() {
+  const { language, t } = useLanguage();
   const [session, setSession] = useState<ReviewSession | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<{ message: string; status?: number } | null>(null);
   const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
   const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
   const [activeGroupId, setActiveGroupId] = useState<string>('');
@@ -52,7 +57,9 @@ export function App() {
     defaultEngine: 'auto',
     model: '',
     reasoningEffort: 'default',
+    aiTimeoutSeconds: 180,
     useCache: true,
+    cacheTtlDays: DEFAULT_CACHE_TTL_DAYS,
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
@@ -72,8 +79,9 @@ export function App() {
     () => typeof window !== 'undefined' && window.innerWidth <= 960,
   );
   const [analyzingState, setAnalyzingState] = useState<AnalyzeProgressState | null>(null);
-  const [analyzingNow, setAnalyzingNow] = useState(0);
-  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [analyzeError, setAnalyzeError] = useState<{ message: string; target?: string } | null>(null);
+  const [cancelledTarget, setCancelledTarget] = useState<string | null>(null);
+  const [refreshBlocked, setRefreshBlocked] = useState(false);
   const analyzeRequestRef = useRef<AbortController | null>(null);
   const lastAnalyzeRef = useRef<{
     source: 'current' | 'pr' | 'git' | 'demo';
@@ -83,17 +91,14 @@ export function App() {
     model?: string;
     reasoningEffort?: AppSettings['reasoningEffort'];
     noCache?: boolean;
+    refreshLatest?: boolean;
   } | null>(null);
   const readingScrollRef = useRef<HTMLDivElement | null>(null);
-  const analyzingStartedAt = analyzingState?.startedAt;
   const isSwitching = analyzingState?.mode === 'switch';
   const switchingTargetLabel = isSwitching ? analyzingState.targetLabel : null;
+  const { update: prUpdate, dismiss: dismissPrUpdate } = usePrHeadUpdate(session, Boolean(analyzingState));
 
-  useEffect(() => {
-    if (analyzingStartedAt === undefined) return;
-    const timer = window.setInterval(() => setAnalyzingNow(performance.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [analyzingStartedAt]);
+  useEffect(() => () => analyzeRequestRef.current?.abort(), []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -117,7 +122,7 @@ export function App() {
 
   useEffect(() => {
     if (switchingTargetLabel) {
-      document.title = `${switchingTargetLabel} 분석 중 · pr-chapter`;
+      document.title = t('{0} 분석 중 · pr-chapter', switchingTargetLabel);
       return;
     }
     if (!session) {
@@ -129,7 +134,7 @@ export function App() {
         ? `#${session.meta.prNumber} `
         : '';
     document.title = `${prefix}${session.meta.title} · pr-chapter`;
-  }, [session, switchingTargetLabel]);
+  }, [session, switchingTargetLabel, t]);
 
   const applySession = useCallback((next: ReviewSession) => {
     setSession(next);
@@ -150,7 +155,7 @@ export function App() {
       const data = (await res.json()) as EnvironmentInfo;
       if (!signal?.aborted) setEnvInfo(data);
     } catch {
-      if (!signal?.aborted) setEnvError('GitHub 계정 상태를 확인하지 못했어요.');
+      if (!signal?.aborted) setEnvError("GitHub 계정 상태를 확인하지 못했어요.");
     } finally {
       if (!signal?.aborted) setEnvLoading(false);
     }
@@ -177,15 +182,18 @@ export function App() {
       });
     fetch('/api/session')
       .then(async (res) => {
-        if (!res.ok) throw new Error(`세션을 불러오지 못했습니다 (${res.status})`);
+        if (!res.ok) {
+          if (active) setLoadError({ message: "세션을 불러오지 못했습니다 ({0})", status: res.status });
+          return null;
+        }
         return (await res.json()) as ReviewSession;
       })
       .then((data) => {
-        if (active) applySession(data);
+        if (active && data) applySession(data);
       })
       .catch((err) => {
         if (active) {
-          setLoadError(err instanceof Error ? err.message : '로컬 서버 연결에 실패했습니다.');
+          setLoadError({ message: err instanceof Error ? err.message : "로컬 서버 연결에 실패했습니다." });
         }
       });
     return () => {
@@ -217,7 +225,7 @@ export function App() {
         });
       } else {
         setTestsOpen(false);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo(0, 0);
       }
     },
     [session],
@@ -307,7 +315,7 @@ export function App() {
       });
       const res = await fetch(`/api/file-context?${qs.toString()}`);
       if (!res.ok) {
-        setAnalyzeError('주변 코드 컨텍스트를 불러오지 못했습니다.');
+        setAnalyzeError({ message: "주변 코드 컨텍스트를 불러오지 못했습니다." });
         return;
       }
       const data = (await res.json()) as { lines: DiffLine[]; totalLines: number };
@@ -406,7 +414,15 @@ export function App() {
     model?: string;
     reasoningEffort?: AppSettings['reasoningEffort'];
     noCache?: boolean;
+    refreshLatest?: boolean;
   }) => {
+    if (payload.refreshLatest && (
+      comments.length > 0 || readingScrollRef.current?.querySelector('.comment-composer')
+    )) {
+      setRefreshBlocked(true);
+      return;
+    }
+    setRefreshBlocked(false);
     const resolvedEngine = payload.engine ?? settings.defaultEngine;
     const resolvedPayload = {
       source: payload.source,
@@ -417,14 +433,15 @@ export function App() {
       reasoningEffort: payload.reasoningEffort ?? settings.reasoningEffort,
       noCache: payload.noCache ?? !settings.useCache,
     };
-    lastAnalyzeRef.current = resolvedPayload;
+    lastAnalyzeRef.current = { ...resolvedPayload, refreshLatest: payload.refreshLatest };
     setAnalyzeError(null);
+    setCancelledTarget(null);
     let mode: 'switch' | 'reanalyze' = 'reanalyze';
-    let targetLabel = session?.meta.title ?? '현재 변경 내역';
+    let targetLabel = session?.meta.title ?? t('현재 변경 내역');
 
     if (payload.source === 'demo') {
       mode = session?.meta.kind === 'demo' ? 'reanalyze' : 'switch';
-      targetLabel = '샘플 데모 PR';
+      targetLabel = t('샘플 데모 PR');
     } else if (payload.source === 'pr') {
       const ref = (payload.prRef ?? '').trim();
       const numMatch = ref.match(/^#?(\d+)$/);
@@ -439,7 +456,7 @@ export function App() {
       const base = (payload.base ?? '').trim();
       const isSameGit = session?.meta.kind === 'git-diff' && !base;
       mode = isSameGit ? 'reanalyze' : 'switch';
-      targetLabel = base ? `${base} 기준 diff` : '로컬 git diff';
+      targetLabel = base ? t('{0} 기준 diff', base) : t('로컬 git diff');
     }
 
     analyzeRequestRef.current?.abort();
@@ -453,7 +470,6 @@ export function App() {
       setPrStatusOpen(false);
     }
     const startedAt = performance.now();
-    setAnalyzingNow(startedAt);
     setAnalyzingState({
       targetLabel,
       mode,
@@ -468,11 +484,11 @@ export function App() {
       const res = await fetch('/api/reanalyze/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(resolvedPayload),
+        body: JSON.stringify({ ...resolvedPayload, language, refreshCache: payload.source === 'current' }),
         signal: request.signal,
       });
       if (!res.ok || !res.body) {
-        throw new Error('재분석 스트림 연결에 실패했습니다.');
+        throw new Error("재분석 스트림 연결에 실패했습니다.");
       }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -502,6 +518,7 @@ export function App() {
               if (!prev || prev.startedAt !== startedAt) return prev;
               const stage = evt.stage ?? prev.stage;
               const stageChanged = stage !== prev.stage;
+              const receivedBytes = evt.receivedBytes ?? prev.receivedBytes;
               const nextLogs = evt.logChunk
                 ? [...prev.logs.slice(-39), evt.logChunk]
                 : prev.logs;
@@ -510,36 +527,54 @@ export function App() {
                 stage,
                 completedStages: stageChanged ? [...prev.completedStages, prev.stage] : prev.completedStages,
                 stageStartedAt: stageChanged ? receivedAt : prev.stageStartedAt,
-                label: evt.label ?? (stageChanged ? undefined : prev.label),
-                detail: evt.detail ?? (stageChanged ? undefined : prev.detail),
-                receivedBytes:
-                  typeof evt.receivedBytes === 'number' ? evt.receivedBytes : prev.receivedBytes,
+                label: evt.label === undefined
+                  ? (stageChanged ? undefined : prev.label)
+                  : { message: evt.label, values: evt.labelValues },
+                detail: evt.detail === undefined
+                  ? (stageChanged ? undefined : prev.detail)
+                  : { message: evt.detail, values: evt.detailValues },
+                receivedBytes,
+                aiBlocks: stage === 'ai' ? (evt.aiBlocks ?? prev.aiBlocks) : undefined,
+                firstOutputAt: stage === 'ai' && receivedBytes > 0
+                  ? (prev.firstOutputAt ?? receivedAt)
+                  : undefined,
                 logs: nextLogs,
               };
             });
           } else if (evt.type === 'done' && evt.session) {
             finalSession = evt.session;
           } else if (evt.type === 'error') {
-            throw new Error(evt.error ?? '재분석에 실패했습니다.');
+            throw new Error(evt.error ?? "재분석에 실패했습니다.");
           }
         }
       }
 
+      if (request.signal.aborted) return;
       if (!finalSession) {
-        throw new Error('분석 결과를 받지 못했습니다.');
+        throw new Error("분석 결과를 받지 못했습니다.");
       }
       applySession(finalSession);
     } catch (err) {
       if (!request.signal.aborted) {
-        const message = err instanceof Error ? err.message : '재분석에 실패했습니다.';
-        setAnalyzeError(`${targetLabel} 분석 실패. ${message}`);
+        const message = err instanceof Error ? err.message : "재분석에 실패했습니다.";
+        setAnalyzeError({ message, target: targetLabel });
       }
     } finally {
+      request.abort();
       if (analyzeRequestRef.current === request) {
         analyzeRequestRef.current = null;
         setAnalyzingState(null);
       }
     }
+  };
+
+  const handleCancelAnalysis = () => {
+    const request = analyzeRequestRef.current;
+    if (!request || !analyzingState) return;
+    analyzeRequestRef.current = null;
+    request.abort();
+    setCancelledTarget(analyzingState.targetLabel);
+    setAnalyzingState(null);
   };
 
   const handleRetryAnalysis = () => {
@@ -554,7 +589,6 @@ export function App() {
       engine: prev?.engine ?? settings.defaultEngine,
       model: prev?.model ?? settings.model,
       reasoningEffort: prev?.reasoningEffort ?? settings.reasoningEffort,
-      noCache: true,
     });
   };
 
@@ -566,7 +600,7 @@ export function App() {
     });
     const data = (await res.json()) as EnvironmentInfo & { error?: string };
     if (!res.ok) {
-      throw new Error(data.error ?? '저장소 경로를 변경하지 못했습니다.');
+      throw new Error(data.error ?? t('저장소 경로를 변경하지 못했습니다.'));
     }
     setEnvInfo(data);
     setEnvError(null);
@@ -581,7 +615,7 @@ export function App() {
     });
     const data = (await res.json()) as AppSettings & { error?: string };
     if (!res.ok) {
-      throw new Error(data.error ?? '설정을 저장하지 못했습니다.');
+      throw new Error(data.error ?? t('설정을 저장하지 못했습니다.'));
     }
     setSettings(data);
     if (reanalyze) {
@@ -604,7 +638,7 @@ export function App() {
     return (
       <div className="reading-scroll">
         <div className="reading-inner">
-          <div className="error-banner">{loadError}</div>
+          <div className="error-banner">{t(loadError.message, loadError.status)}</div>
         </div>
       </div>
     );
@@ -614,7 +648,7 @@ export function App() {
     return (
       <div className="reading-scroll">
         <div className="reading-inner">
-          <div className="empty-state">변경 내역을 불러오는 중입니다...</div>
+          <div className="empty-state">{t('변경 내역을 불러오는 중입니다...')}</div>
         </div>
       </div>
     );
@@ -673,7 +707,6 @@ export function App() {
         switchingTargetLabel={switchingTargetLabel}
         onSelectGroup={handleSelectGroup}
         onCloseMobile={closeMobileRail}
-        onRetryAi={handleRetryAi}
         onOpenSettingsDialog={() => setSettingsDialogOpen(true)}
         onOpenPrStatusDialog={() => setPrStatusOpen(true)}
       />
@@ -699,8 +732,18 @@ export function App() {
           onToggleMobileRail={() => setMobileRailOpen((v) => !v)}
         />
 
+        {!analyzingState && session.aiFallbackReason && (
+          <AiFallbackBanner
+            key={session.id}
+            reason={session.aiFallbackReason}
+            onRetry={handleRetryAi}
+            onChangeEngine={() => setSettingsDialogOpen(true)}
+          />
+        )}
         <main className="reading-scroll" ref={readingScrollRef}>
-          {analyzingState && <AnalyzeProgress progress={analyzingState} now={analyzingNow} />}
+          {analyzingState && (
+            <AnalyzeProgress progress={analyzingState} onCancel={handleCancelAnalysis} />
+          )}
           {isSwitching ? (
             <div className="reading-inner review-skeleton" aria-hidden="true">
               <div className="review-skeleton-brief">
@@ -723,10 +766,33 @@ export function App() {
             </div>
           ) : (
             <div className={`reading-inner${isReanalyzing ? ' is-reanalyzing' : ''}`}>
+            {prUpdate && session.meta.prUrl && (
+              <div className="pr-update-notice">
+                <span role="status">{t('새 커밋')}</span>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void handleReanalyze({
+                    source: 'pr', prRef: session.meta.prUrl, refreshLatest: true,
+                  })}
+                >
+                  {t('최신 보기')}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => {
+                  setRefreshBlocked(false);
+                  dismissPrUpdate();
+                }}>
+                  {t('나중에')}
+                </button>
+                {refreshBlocked && (
+                  <span className="pr-update-help" role="status">{t('코멘트를 먼저 마무리해 주세요.')}</span>
+                )}
+              </div>
+            )}
             {deltaOnly && deltaHunkSet.size > 0 && (
               <div className="delta-filter-bar" role="status">
                 <span>
-                  이전 확인 이후 새로 바뀐 블록 <strong>{deltaHunkSet.size}개</strong>만 보고 있습니다.
+                  {t('이전 확인 이후 새로 바뀐 블록 {0}만 보고 있습니다.', t('{0}개', deltaHunkSet.size))}
                 </span>
                 <div className="inline-error-actions">
                   <button
@@ -734,32 +800,44 @@ export function App() {
                     className="rail-inline-btn muted"
                     onClick={() => setDeltaOnly(false)}
                   >
-                    전체 보기
+                    {t('전체 보기')}
                   </button>
                   <button
                     type="button"
                     className="rail-inline-btn"
                     onClick={handleMarkDeltaSeen}
-                    title="지금 상태를 기준으로 저장해서 다음 새 커밋만 다시 표시합니다"
+                    title={t('지금 상태를 기준으로 저장해서 다음 새 커밋만 다시 표시합니다')}
                   >
-                    모두 확인함
+                    {t('모두 확인함')}
                   </button>
                 </div>
               </div>
             )}
+            {cancelledTarget && (
+              <div className="analysis-cancelled">
+                <span role="status">{t('{0} 분석을 취소했어요.', cancelledTarget)}</span>
+                <button type="button" className="rail-inline-btn muted" onClick={() => setCancelledTarget(null)}>
+                  {t('닫기')}
+                </button>
+              </div>
+            )}
             {analyzeError && (
               <div className="error-banner inline-error-bar" role="alert">
-                <span>{analyzeError}</span>
+                <span>
+                  {analyzeError.target
+                    ? t('{0} 분석 실패. {1}', analyzeError.target, t(analyzeError.message))
+                    : t(analyzeError.message)}
+                </span>
                 <div className="inline-error-actions">
                   <button type="button" className="rail-inline-btn" onClick={handleRetryAnalysis}>
-                    재시도
+                    {t('재시도')}
                   </button>
                   <button
                     type="button"
                     className="rail-inline-btn muted"
                     onClick={() => setAnalyzeError(null)}
                   >
-                    닫기
+                    {t('닫기')}
                   </button>
                 </div>
               </div>
@@ -807,8 +885,8 @@ export function App() {
               ) : (
                 <div className="empty-state">
                   {deltaOnly
-                    ? '이전 리뷰 이후 새로 변경된 노이즈 블록이 없습니다.'
-                    : '분리된 노이즈 변경이 없습니다.'}
+                    ? t('이전 리뷰 이후 새로 변경된 노이즈 블록이 없습니다.')
+                    : t('분리된 노이즈 변경이 없습니다.')}
                 </div>
               )
             ) : (
@@ -835,14 +913,14 @@ export function App() {
                 ) : (
                   <div className="empty-state">
                     {deltaOnly
-                      ? '이전 리뷰 이후 이 기능에서 새로 변경된 블록이 없습니다.'
-                      : '이 계층에는 변경 블록이 없습니다. 상단에서 전체를 선택해 확인하세요.'}
+                      ? t('이전 리뷰 이후 이 기능에서 새로 변경된 블록이 없습니다.')
+                      : t('이 계층에는 변경 블록이 없습니다. 상단에서 전체를 선택해 확인하세요.')}
                   </div>
                 )}
 
                 <CollapsibleDrawer
                   id="tests-drawer"
-                  title={`관련 테스트 ${visibleTestHunks.length}개 블록`}
+                  title={t('관련 테스트 {0}개 블록', visibleTestHunks.length)}
                   hunks={visibleTestHunks}
                   open={testsOpen}
                   viewMode={effectiveViewMode}

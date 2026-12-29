@@ -18,7 +18,7 @@ export function githubCliEnvironment(
 
 export function execGh(
   args: string[],
-  options: { cwd: string; maxBuffer?: number; timeout?: number },
+  options: { cwd: string; maxBuffer?: number; timeout?: number; signal?: AbortSignal },
 ) {
   return execFileAsync('gh', args, { ...options, env: githubCliEnvironment() });
 }

@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import type { DiffHunk, FeatureGroup, HunkLayer } from '../../shared/types';
 
 interface FeatureBriefProps {
@@ -28,6 +29,7 @@ export function FeatureBrief({
   onSelectLayer,
   onJumpToTests,
 }: FeatureBriefProps) {
+  const { t } = useLanguage();
   const layerCounts = new Map<HunkLayer, number>();
   for (const h of logicHunks) {
     layerCounts.set(h.layer, (layerCounts.get(h.layer) ?? 0) + 1);
@@ -35,25 +37,25 @@ export function FeatureBrief({
   const presentLayers = FLOW_ORDER.filter((l) => (layerCounts.get(l) ?? 0) > 0);
 
   return (
-    <section className="brief-card" aria-label="기능 요약">
+    <section className="brief-card" aria-label={t('기능 요약')}>
       <div className="brief-head">
         <h1 className="brief-title">{group.title}</h1>
         {group.kind === 'feature' && testCount === 0 && (
-          <span className="brief-test-missing">테스트 미포함</span>
+          <span className="brief-test-missing">{t('테스트 미포함')}</span>
         )}
       </div>
 
       {group.summary && <p className="brief-summary">{group.summary}</p>}
 
       {group.kind === 'feature' && (presentLayers.length > 0 || testCount > 0) && (
-        <div className="flow-strip" role="group" aria-label="변경 계층 필터">
+        <div className="flow-strip" role="group" aria-label={t('변경 계층 필터')}>
           <button
             type="button"
             className="flow-tab"
             aria-pressed={selectedLayer === 'all'}
             onClick={() => onSelectLayer('all')}
           >
-            전체 <span className="flow-tab-num">{logicHunks.length}</span>
+            {t('전체')}{' '}<span className="flow-tab-num">{logicHunks.length}</span>
           </button>
 
           {presentLayers.map((layer) => (
@@ -64,7 +66,7 @@ export function FeatureBrief({
               aria-pressed={selectedLayer === layer}
               onClick={() => onSelectLayer(selectedLayer === layer ? 'all' : layer)}
             >
-              {LAYER_LABELS[layer]} <span className="flow-tab-num">{layerCounts.get(layer)}</span>
+              {t(LAYER_LABELS[layer])} <span className="flow-tab-num">{layerCounts.get(layer)}</span>
             </button>
           ))}
 
@@ -72,7 +74,7 @@ export function FeatureBrief({
             <>
               <span className="flow-tab-sep" aria-hidden="true" />
               <button type="button" className="flow-tab flow-tab-test" onClick={onJumpToTests}>
-                테스트 접힘 <span className="flow-tab-num">{testCount}</span>
+                {t('테스트 접힘')}{' '}<span className="flow-tab-num">{testCount}</span>
               </button>
             </>
           )}

@@ -1,3 +1,5 @@
+import type { CacheTtlDays } from './cacheSettings.js';
+
 export type ThemeId =
   | 'one-dark'
   | 'github-dimmed'
@@ -220,23 +222,35 @@ export interface PrStatusInfo {
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 
 export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high';
+export type Language = 'en' | 'ko';
+export type AiTimeoutSeconds = 180 | 300 | null;
 
 export interface AppSettings {
   defaultEngine: 'auto' | CliEngineId | 'none';
   model: string;
   reasoningEffort: ReasoningEffort;
+  aiTimeoutSeconds: AiTimeoutSeconds;
   useCache: boolean;
+  cacheTtlDays: CacheTtlDays;
 }
 
 export type AnalyzeStageId = 'fetch' | 'parse' | 'cache' | 'ai' | 'validate';
+
+export interface AiBlockProgress {
+  received: number;
+  total: number;
+}
 
 export interface AnalyzeProgressEvent {
   type: 'progress' | 'done' | 'error';
   stage?: AnalyzeStageId;
   label?: string;
+  labelValues?: Array<string | number>;
   detail?: string;
+  detailValues?: Array<string | number>;
   receivedBytes?: number;
   logChunk?: string;
+  aiBlocks?: AiBlockProgress;
   session?: ReviewSession;
   error?: string;
 }

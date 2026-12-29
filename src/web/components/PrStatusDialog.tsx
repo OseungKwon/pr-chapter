@@ -1,3 +1,4 @@
+import { useLanguage } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircleIcon,
@@ -18,6 +19,7 @@ interface PrStatusDialogProps {
 }
 
 export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) {
+  const { t } = useLanguage();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [status, setStatus] = useState<PrStatusInfo | null>(null);
   const [loading, setLoading] = useState(false);
@@ -53,10 +55,10 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
     try {
       const res = await fetch('/api/pr/status');
       const data = (await res.json()) as PrStatusInfo & { error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'PR 상태를 불러오지 못했습니다.');
+      if (!res.ok) throw new Error(data.error ?? t('PR 상태를 불러오지 못했습니다.'));
       setStatus(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'PR 상태 조회 실패');
+      setError(err instanceof Error ? err.message : t('PR 상태 조회 실패'));
     } finally {
       setLoading(false);
     }
@@ -84,7 +86,7 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
       return;
     }
     if (mergeMethod === 'squash' && !commitTitle.trim()) {
-      setError('Squash 커밋 제목을 입력하세요.');
+      setError(t('Squash 커밋 제목을 입력하세요.'));
       return;
     }
     setMerging(true);
@@ -105,13 +107,18 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { ok?: boolean; output?: string; error?: string };
-      if (!res.ok) throw new Error(data.error ?? '머지에 실패했습니다.');
-      setMergeSuccess(`PR #${session.meta.prNumber} 머지가 완료되었습니다.`);
+      const data = (await res.json()) as { ok?: boolean; status?: PrStatusInfo; error?: string };
+      if (!res.ok) throw new Error(data.error ?? t('머지에 실패했습니다.'));
+      setMergeSuccess(
+        data.status?.state === 'MERGED'
+          ? t('PR #{0} 머지가 완료되었습니다.', session.meta.prNumber)
+          : t('머지 요청을 보냈어요. PR 상태에서 진행 상황을 확인할 수 있어요.'),
+      );
       setConfirmMerge(false);
-      void loadStatus();
+      if (data.status) setStatus(data.status);
+      else void loadStatus();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '머지 실행 실패');
+      setError(err instanceof Error ? err.message : t('머지 실행 실패'));
     } finally {
       setMerging(false);
     }
@@ -159,21 +166,21 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
       <div className="dialog-inner">
         <div className="dialog-head">
           <h2 className="dialog-title">
-            {isGithubPr ? `PR #${session.meta.prNumber} 상태 · 머지` : 'PR 상태 · 머지'}
+            {isGithubPr ? t('PR #{0} 상태 · 머지', session.meta.prNumber) : t('PR 상태 · 머지')}
           </h2>
           <div className="inline-flex items-center gap-1">
             {isGithubPr && (
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="새로고침"
+                aria-label={t('새로고침')}
                 onClick={loadStatus}
                 disabled={loading}
               >
                 <SyncIcon size={14} />
               </button>
             )}
-            <button type="button" className="icon-btn" aria-label="닫기" onClick={onClose}>
+            <button type="button" className="icon-btn" aria-label={t('닫기')} onClick={onClose}>
               <XIcon size={16} />
             </button>
           </div>
@@ -181,10 +188,10 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
 
         {!isGithubPr ? (
           <div className="comment-empty-note">
-            현재는 로컬/데모 세션입니다. GitHub PR을 열면 PR 본문, CI 체크 상태, 머지 기능을 바로 사용할 수 있습니다.
+            {t('현재는 로컬/데모 세션입니다. GitHub PR을 열면 PR 본문, CI 체크 상태, 머지 기능을 바로 사용할 수 있습니다.')}
           </div>
         ) : loading && !status ? (
-          <div className="comment-empty-note">PR 상태와 CI 체크를 불러오는 중...</div>
+          <div className="comment-empty-note">{t('PR 상태와 CI 체크를 불러오는 중...')}</div>
         ) : (
           <>
             {status && (
@@ -211,9 +218,9 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                 </div>
 
                 <div className="field">
-                  <label>CI 체크 ({status.checks.length})</label>
+                  <label>{t('CI 체크 ({0})', status.checks.length)}</label>
                   {status.checks.length === 0 ? (
-                    <div className="comment-empty-note">등록된 CI 체크가 없습니다.</div>
+                    <div className="comment-empty-note">{t('등록된 CI 체크가 없습니다.')}</div>
                   ) : (
                     <ul className="check-list">
                       {status.checks.map((chk, idx) => (
@@ -230,7 +237,7 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                                 target="_blank"
                                 rel="noreferrer"
                                 className="icon-btn"
-                                aria-label={`${chk.name} 상세 보기`}
+                                aria-label={t('{0} 상세 보기', chk.name)}
                               >
                                 <LinkExternalIcon size={12} />
                               </a>
@@ -245,7 +252,7 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                 {status.state === 'OPEN' && (
                   <div className="merge-panel">
                     <div className="field">
-                      <label htmlFor="merge-method-select">머지 방식</label>
+                      <label htmlFor="merge-method-select">{t('머지 방식')}</label>
                       <CustomSelect
                         id="merge-method-select"
                         value={mergeMethod}
@@ -254,9 +261,9 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                           setConfirmMerge(false);
                         }}
                         options={[
-                          { value: 'squash', label: 'Squash and merge' },
-                          { value: 'merge', label: 'Create a merge commit' },
-                          { value: 'rebase', label: 'Rebase and merge' },
+                          { value: 'squash', label: t('Squash 후 머지') },
+                          { value: 'merge', label: t('머지 커밋 생성') },
+                          { value: 'rebase', label: t('Rebase 후 머지') },
                         ]}
                       />
                     </div>
@@ -267,32 +274,32 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                         checked={deleteBranch}
                         onChange={(e) => setDeleteBranch(e.target.checked)}
                       />
-                      <span>머지 후 원격 브랜치 삭제</span>
+                      <span>{t('머지 후 원격 브랜치 삭제')}</span>
                     </label>
 
                     {confirmMerge && mergeMethod !== 'rebase' && (
                       <div className="flex flex-col gap-3 rounded-md border border-border bg-subtle p-3">
                         <div className="field">
                           <label htmlFor="merge-commit-title">
-                            {mergeMethod === 'squash' ? 'Squash 커밋 제목' : '머지 커밋 제목'}
+                            {mergeMethod === 'squash' ? t('Squash 커밋 제목') : t('머지 커밋 제목')}
                           </label>
                           <input
                             id="merge-commit-title"
                             type="text"
                             value={commitTitle}
                             onChange={(e) => setCommitTitle(e.target.value)}
-                            placeholder="커밋 제목 입력"
+                            placeholder={t('커밋 제목 입력')}
                           />
                         </div>
                         <div className="field">
-                          <label htmlFor="merge-commit-body">커밋 메시지 (선택)</label>
+                          <label htmlFor="merge-commit-body">{t('커밋 메시지 (선택)')}</label>
                           <textarea
                             id="merge-commit-body"
                             className="comment-textarea"
                             rows={4}
                             value={commitBody}
                             onChange={(e) => setCommitBody(e.target.value)}
-                            placeholder="추가 설명을 입력하세요."
+                            placeholder={t('추가 설명을 입력하세요.')}
                           />
                         </div>
                       </div>
@@ -303,7 +310,7 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
             )}
 
             {mergeSuccess && <div className="success-banner">{mergeSuccess}</div>}
-            {error && <div className="error-banner">{error}</div>}
+            {error && <div className="error-banner">{t(error)}</div>}
 
             <div className="dialog-actions">
               {confirmMerge ? (
@@ -316,11 +323,11 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                     setError(null);
                   }}
                 >
-                  취소
+                  {t('취소')}
                 </button>
               ) : (
                 <button type="button" className="btn btn-ghost" onClick={onClose}>
-                  닫기
+                  {t('닫기')}
                 </button>
               )}
               {status?.state === 'OPEN' && !mergeSuccess && (
@@ -333,10 +340,10 @@ export function PrStatusDialog({ open, session, onClose }: PrStatusDialogProps) 
                   <GitMergeIcon size={14} />
                   <span>
                     {merging
-                      ? '머지 중...'
+                      ? t('머지 중...')
                       : confirmMerge
-                        ? `${mergeMethod === 'squash' ? 'Squash' : mergeMethod === 'rebase' ? 'Rebase' : 'Merge'} 머지 실행`
-                        : 'PR 머지'}
+                        ? t('{0} 머지 실행', mergeMethod === 'squash' ? 'Squash' : mergeMethod === 'rebase' ? 'Rebase' : 'Merge')
+                        : t('PR 머지')}
                   </span>
                 </button>
               )}

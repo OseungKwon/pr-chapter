@@ -4,7 +4,7 @@ import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
 import { buildReviewSession } from './aiGrouper.js';
 import { createDemoSession } from './demoData.js';
-import { startViewerServer } from './server.js';
+import { readSettings, startViewerServer } from './server.js';
 
 interface CliArgs {
   pr?: string;
@@ -100,6 +100,7 @@ async function main(): Promise<void> {
   }
 
   const cwd = process.cwd();
+  const { aiTimeoutSeconds, cacheTtlDays } = await readSettings();
   let session;
 
   if (args.demo) {
@@ -112,9 +113,11 @@ async function main(): Promise<void> {
       hunks,
       meta: loaded.meta,
       preferredEngine: args.ai,
+      aiTimeoutSeconds,
       cwd,
       headSha: loaded.headSha,
       noCache: args.noCache,
+      cacheTtlDays,
     });
   } else {
     try {
@@ -132,9 +135,11 @@ async function main(): Promise<void> {
           hunks,
           meta: loaded.meta,
           preferredEngine: args.ai,
+          aiTimeoutSeconds,
           cwd,
           headSha: loaded.headSha,
           noCache: args.noCache,
+          cacheTtlDays,
         });
       }
     } catch {
