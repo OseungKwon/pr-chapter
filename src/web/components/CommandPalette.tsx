@@ -7,7 +7,7 @@ import {
   XIcon,
 } from '@primer/octicons-react';
 import type { ReviewSession } from '../../shared/types';
-import { Button, cn, DialogShell, ICON_SIZE } from './ui';
+import { Button, cn, DialogShell, ICON_SIZE, Kbd } from './ui';
 
 interface PaletteItem {
   id: string;
@@ -183,14 +183,14 @@ export function CommandPalette({ open, session, onClose, onSelect }: CommandPale
           aria-hidden="true"
         >
           <span className="inline-flex items-center gap-1">
-            <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border bg-elevated px-1 font-mono text-[10px] text-ink-body">↑</kbd>
-            <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border bg-elevated px-1 font-mono text-[10px] text-ink-body">↓</kbd>
+            <Kbd size="sm">↑</Kbd>
+            <Kbd size="sm">↓</Kbd>
           </span>
           <span className="inline-flex items-center gap-1">
-            <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border bg-elevated px-1 font-mono text-[10px] text-ink-body">↵</kbd>
+            <Kbd size="sm">↵</Kbd>
           </span>
           <span className="inline-flex items-center gap-1">
-            <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border bg-elevated px-1 font-mono text-[10px] text-ink-body">esc</kbd>
+            <Kbd size="sm">esc</Kbd>
           </span>
         </div>
       </div>

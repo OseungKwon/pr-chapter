@@ -3,7 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { CommentDiscussionIcon } from '@primer/octicons-react';
 import type { CommentSide } from '../../shared/types';
 import { MarkdownBody } from './MarkdownBody';
-import { Button, cn } from './ui';
+import { Button, Kbd, SegmentedControl, Textarea } from './ui';
+
+const IS_MAC =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
+const SUBMIT_SHORTCUT = IS_MAC ? '⌘↵' : 'Ctrl↵';
 
 interface CommentComposerProps {
   filePath: string;
@@ -52,53 +56,30 @@ export function CommentComposer({
       className="flex flex-col gap-2 rounded-md border border-accent-border bg-rail p-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1.5 font-mono text-xs text-ink-muted">
-          <CommentDiscussionIcon size={13} />
-          <span>
+        <div className="inline-flex min-w-0 items-center gap-1.5 font-mono text-xs text-ink-muted">
+          <CommentDiscussionIcon size={13} className="shrink-0" />
+          <span className="truncate">
             {filePath}:{rangeLabel} · {sideLabel}
           </span>
         </div>
 
-        <div
-          className="inline-flex gap-0.5 rounded-sm border border-border bg-subtle p-0.5"
+        <SegmentedControl
+          value={tab}
           role="tablist"
-          aria-label={t('코멘트 편집 모드')}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'write'}
-            className={cn(
-              'cursor-pointer rounded-[4px] border-0 px-[9px] py-[3px] text-xs',
-              tab === 'write'
-                ? 'bg-surface font-semibold text-ink-primary'
-                : 'bg-transparent font-medium text-ink-muted',
-            )}
-            onClick={() => setTab('write')}
-          >
-            {t('작성')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'preview'}
-            className={cn(
-              'cursor-pointer rounded-[4px] border-0 px-[9px] py-[3px] text-xs',
-              tab === 'preview'
-                ? 'bg-surface font-semibold text-ink-primary'
-                : 'bg-transparent font-medium text-ink-muted',
-            )}
-            onClick={() => setTab('preview')}
-          >
-            {t('미리보기')}
-          </button>
-        </div>
+          ariaLabel={t('코멘트 편집 모드')}
+          className="shrink-0"
+          options={[
+            { value: 'write', label: t('작성') },
+            { value: 'preview', label: t('미리보기') },
+          ]}
+          onChange={setTab}
+        />
       </div>
 
       {tab === 'write' ? (
-        <textarea
+        <Textarea
           ref={textareaRef}
-          className="w-full resize-none rounded-sm border border-border bg-canvas px-3 py-2.5 text-md leading-[1.55] text-ink-primary transition-colors duration-120 placeholder:text-ink-faint focus:border-accent focus:outline-none"
+          className="resize-none"
           aria-label={t('코멘트 내용')}
           rows={4}
           placeholder={t('Markdown 지원: ```ts 코드 블록, 표, 체크리스트, ![설명](URL) (Cmd+Enter 저장, Esc 취소)')}
@@ -125,11 +106,30 @@ export function CommentComposer({
       )}
 
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" onClick={onCancel}>
-          {t('취소')}
+        <Button variant="secondary" onClick={onCancel} className="gap-1.5">
+          <span>{t('취소')}</span>
+          <Kbd
+            size="sm"
+            aria-hidden="true"
+            className="text-ink-muted max-[640px]:hidden"
+          >
+            Esc
+          </Kbd>
         </Button>
-        <Button variant="primary" disabled={!body.trim()} onClick={submit}>
-          {initialBody ? t('수정 저장') : t('코멘트 추가')}
+        <Button
+          variant="primary"
+          disabled={!body.trim()}
+          onClick={submit}
+          className="gap-1.5"
+        >
+          <span>{initialBody ? t('수정 저장') : t('코멘트 추가')}</span>
+          <Kbd
+            size="sm"
+            aria-hidden="true"
+            className="border-current/25 bg-transparent text-current opacity-80 max-[640px]:hidden"
+          >
+            {SUBMIT_SHORTCUT}
+          </Kbd>
         </Button>
       </div>
     </div>

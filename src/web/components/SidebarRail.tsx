@@ -9,22 +9,10 @@ import {
   HomeIcon,
   XIcon,
 } from '@primer/octicons-react';
+import { useReviewWorkspace } from '../context/ReviewWorkspaceContext';
 import { Badge, Button, cn, ICON_SIZE } from './ui';
 import { OVERVIEW_GROUP_ID } from './PrOverview';
-import type { FeatureGroup, ReviewSession } from '../../shared/types';
-
-interface SidebarRailProps {
-  session: ReviewSession;
-  activeGroupId: string;
-  mobileOpen: boolean;
-  isMobileViewport: boolean;
-  switchingTargetLabel?: string | null;
-  onSelectGroup: (id: string, hunkId?: string) => void;
-  onGoHome: () => void;
-  onCloseMobile: () => void;
-  onOpenSettingsDialog?: () => void;
-  onOpenPrStatusDialog?: () => void;
-}
+import type { FeatureGroup } from '../../shared/types';
 
 const RAIL_ITEM_CLASS =
   'flex w-full cursor-pointer flex-col gap-[3px] rounded-md border-0 bg-transparent px-3 py-[9px] text-left text-inherit transition-colors duration-120 hover:bg-elevated';
@@ -32,18 +20,21 @@ const RAIL_ITEM_CLASS =
 const RAIL_TAB_CLASS =
   'relative cursor-pointer border-0 bg-transparent py-[9px] text-sm font-medium text-ink-muted transition-colors duration-120 hover:text-ink-primary';
 
-export function SidebarRail({
-  session,
-  activeGroupId,
-  mobileOpen,
-  isMobileViewport,
-  switchingTargetLabel,
-  onSelectGroup,
-  onGoHome,
-  onCloseMobile,
-  onOpenSettingsDialog,
-  onOpenPrStatusDialog,
-}: SidebarRailProps) {
+export function SidebarRail() {
+  const {
+    session,
+    activeGroupId,
+    mobileRailOpen,
+    isMobileViewport,
+    switchingTargetLabel,
+    selectGroup: onSelectGroup,
+    goHome: onGoHome,
+    closeMobileRail: onCloseMobile,
+    openModal,
+  } = useReviewWorkspace();
+  const mobileOpen = mobileRailOpen && isMobileViewport;
+  const onOpenSettingsDialog = () => openModal('settings');
+  const onOpenPrStatusDialog = () => openModal('prStatus');
   const { t } = useLanguage();
   const [railMode, setRailMode] = useState<'feature' | 'file'>('feature');
   const coverageId = useId();

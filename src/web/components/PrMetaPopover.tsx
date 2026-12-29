@@ -1,7 +1,7 @@
 import { useLanguage } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckIcon, PlusIcon, SearchIcon } from '@primer/octicons-react';
-import { Button, cn, ICON_SIZE } from './ui';
+import { Button, Callout, cn, ICON_SIZE } from './ui';
 
 export interface MetaOptionItem {
   value: string;
@@ -120,9 +120,9 @@ export function PrMetaPopover({
           </div>
 
           {error && (
-            <div className="bg-danger-soft px-2.5 py-2 text-xs leading-[1.4] text-danger">
+            <Callout variant="danger" size="sm" className="rounded-none px-2.5 leading-[1.4]">
               {t(error)}
-            </div>
+            </Callout>
           )}
 
           {loading && options.length === 0 ? (

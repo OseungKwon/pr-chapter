@@ -1,28 +1,29 @@
 import { useLanguage } from '../lib/i18n';
+import { isDirectPrRef } from '../lib/prHelpers';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircleIcon,
   CheckIcon,
-  FileDiffIcon,
   GitBranchIcon,
-  GitPullRequestDraftIcon,
-  GitPullRequestIcon,
   GearIcon,
   MarkGithubIcon,
-  PeopleIcon,
   SearchIcon,
   SyncIcon,
   XIcon,
 } from '@primer/octicons-react';
 import type { EnvironmentInfo, PrListFilter, PrListItem, ReviewSession } from '../../shared/types';
+import { PrStateIcon } from './PrStateIcon';
+import { PrRowMeta } from './PrRowMeta';
 import {
   Button,
+  Callout,
   cn,
   DialogFooter,
   DialogHeader,
   DialogShell,
   DialogTitle,
+  FieldLabel,
   ICON_SIZE,
+  Input,
 } from './ui';
 
 interface SourceDialogProps {
@@ -57,60 +58,6 @@ const PR_FILTER_TABS: Array<{ value: PrListFilter; label: string }> = [
 
 const RAIL_ITEM_CLASS =
   'flex h-[30px] w-full cursor-pointer items-center gap-[7px] rounded-sm border-0 bg-transparent px-2 text-left text-xs font-medium text-ink-muted transition-colors duration-120 hover:bg-hover hover:text-ink-primary max-[680px]:w-auto';
-
-function formatRelativeTime(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return '';
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return `${diffSec}s`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m`;
-  const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}h`;
-  return `${Math.floor(diffHour / 24)}d`;
-}
-
-function renderPrStateIcon(item: PrListItem) {
-  if (item.isDraft) {
-    return (
-      <GitPullRequestDraftIcon
-        size={14}
-        className="mt-0.5 shrink-0 self-start text-ink-muted"
-        aria-label="Draft"
-      />
-    );
-  }
-  if (item.reviewDecision === 'APPROVED') {
-    return (
-      <CheckCircleIcon
-        size={14}
-        className="mt-0.5 shrink-0 self-start text-success"
-        aria-label="Approved"
-      />
-    );
-  }
-  if (item.reviewDecision === 'CHANGES_REQUESTED') {
-    return (
-      <FileDiffIcon
-        size={14}
-        className="mt-0.5 shrink-0 self-start text-danger"
-        aria-label="Changes requested"
-      />
-    );
-  }
-  return (
-    <GitPullRequestIcon
-      size={14}
-      className="mt-0.5 shrink-0 self-start text-success"
-      aria-label="Open"
-    />
-  );
-}
-
-function isDirectPrRef(value: string): boolean {
-  const trimmed = value.trim();
-  return /^\d+$/.test(trimmed) || /^https?:\/\/github\.com\//i.test(trimmed);
-}
 
 export function SourceDialog({
   open,
@@ -174,15 +121,13 @@ export function SourceDialog({
     if (!el) return;
     if (open && !el.open) {
       setError(null);
-      if (session.meta.kind === 'github-pr' && session.meta.prNumber) {
-        setPrRef(String(session.meta.prNumber));
-      }
+      setPrRef('');
       el.showModal();
       requestAnimationFrame(() => searchInputRef.current?.focus());
     } else if (!open && el.open) {
       el.close();
     }
-  }, [isHome, open, session.meta.kind, session.meta.prNumber]);
+  }, [isHome, open]);
 
   const filteredPrList = useMemo(() => {
     const q = prRef.trim().toLowerCase();
@@ -436,10 +381,13 @@ export function SourceDialog({
                   {filteredPrList.map((item) => {
                     const targetRef =
                       item.repoFullName && item.url ? item.url : String(item.number);
-                    const isSelected =
-                      prRef === targetRef ||
-                      (!item.repoFullName && prRef === String(item.number));
-                    const relTime = formatRelativeTime(item.updatedAt);
+                    const isCurrentPr =
+                      session.meta.kind === 'github-pr' &&
+                      ((item.url && session.meta.prUrl && item.url === session.meta.prUrl) ||
+                        (!item.repoFullName &&
+                          session.meta.prNumber !== undefined &&
+                          item.number === session.meta.prNumber));
+                    const isSelected = isCurrentPr || prRef === targetRef;
                     return (
                       <li
                         key={item.url ?? `${item.repoFullName ?? ''}-${item.number}`}
@@ -454,7 +402,7 @@ export function SourceDialog({
                           aria-current={isSelected ? 'true' : undefined}
                           onClick={() => submitSource('pr', targetRef)}
                         >
-                          {renderPrStateIcon(item)}
+                          <PrStateIcon item={item} size={14} className="mt-0.5 self-start" />
                           <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
                             <span className="overflow-hidden text-ellipsis whitespace-nowrap text-md font-semibold text-ink-primary">
                               {item.repoFullName && (
@@ -470,32 +418,7 @@ export function SourceDialog({
                                 {item.headRefName ? ` · ${item.headRefName}` : ''}
                                 {item.isDraft ? ' · Draft' : ''}
                               </span>
-                              <span className="inline-flex shrink-0 items-center gap-2 tabular-nums">
-                                {typeof item.reviewerCount === 'number' &&
-                                  item.reviewerCount > 0 && (
-                                    <span
-                                      className={cn(
-                                        'inline-flex items-center gap-[3px]',
-                                        item.approvedCount === item.reviewerCount
-                                          ? 'text-success'
-                                          : 'text-ink-muted',
-                                      )}
-                                    >
-                                      <PeopleIcon size={11} />
-                                      <span>
-                                        {item.approvedCount ?? 0}/{item.reviewerCount}
-                                      </span>
-                                    </span>
-                                  )}
-                                {typeof item.additions === 'number' &&
-                                  typeof item.deletions === 'number' && (
-                                    <span className="inline-flex items-center gap-1">
-                                      <span className="text-success">+{item.additions}</span>
-                                      <span className="text-danger">-{item.deletions}</span>
-                                    </span>
-                                  )}
-                                {relTime && <span>{relTime}</span>}
-                              </span>
+                              <PrRowMeta item={item} peopleIconSize={11} className="gap-2" />
                             </span>
                           </span>
                           {isSelected && (
@@ -513,13 +436,11 @@ export function SourceDialog({
           {source === 'git' && (
             <div className="flex-1 p-5">
               <div className="flex flex-col gap-[7px]">
-                <label htmlFor="git-base-input" className="text-sm font-medium text-ink-muted">
+                <FieldLabel htmlFor="git-base-input">
                   {t('기준 브랜치 (비우면 자동 감지)')}
-                </label>
-                <input
+                </FieldLabel>
+                <Input
                   id="git-base-input"
-                  type="text"
-                  className="h-9 rounded-md border border-border bg-canvas px-3 text-md text-ink-primary transition-[border-color,background-color,box-shadow] duration-120 hover:border-border-strong focus:border-border-strong focus:shadow-[0_0_0_3px_var(--accent-soft)] focus:outline-none"
                   placeholder={t('예: main 또는 origin/main')}
                   value={base}
                   onChange={(e) => setBase(e.target.value)}
@@ -529,9 +450,9 @@ export function SourceDialog({
           )}
 
           {error && (
-            <div className="m-3 rounded-md bg-danger-soft p-3 text-sm text-danger">
+            <Callout variant="danger" className="m-3">
               {t(error)}
-            </div>
+            </Callout>
           )}
         </div>
       </div>

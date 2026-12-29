@@ -8,7 +8,6 @@ import {
   CopyIcon,
   FileDiffIcon,
   LinkExternalIcon,
-  PaperAirplaneIcon,
   TrashIcon,
   XIcon,
 } from '@primer/octicons-react';
@@ -19,7 +18,23 @@ import type {
   SubmitReviewResponse,
 } from '../../shared/types';
 import { MarkdownBody } from './MarkdownBody';
-import { Button, cn, DialogBody, DialogFooter, DialogHeader, DialogTitle, ICON_SIZE } from './ui';
+import {
+  Button,
+  Callout,
+  cn,
+  DialogBody,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FieldLabel,
+  ICON_SIZE,
+  Kbd,
+  Textarea,
+} from './ui';
+
+const IS_MAC =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
+const SUBMIT_SHORTCUT = IS_MAC ? '⌘↵' : 'Ctrl↵';
 
 interface ReviewSubmitDialogProps {
   open: boolean;
@@ -66,9 +81,6 @@ const REVIEW_EVENT_META: Record<
     Icon: FileDiffIcon,
   },
 };
-
-const TEXTAREA_CLASS =
-  'w-full rounded-sm border border-border bg-canvas px-3 py-2.5 text-md leading-[1.55] text-ink-primary transition-colors duration-120 placeholder:text-ink-faint focus:border-accent focus:outline-none';
 
 function splitFilePath(filePath: string): { dir: string; fileName: string } {
   const slash = filePath.lastIndexOf('/');
@@ -203,7 +215,7 @@ export function ReviewSubmitDialog({
           result.mode === 'github' ? (
             <>
               <DialogBody className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                <div className="flex items-center justify-between gap-2 rounded-md bg-success-soft p-3 text-sm text-success">
+                <Callout variant="success" className="flex items-center justify-between gap-2">
                   <span>
                     {t('GitHub PR에 리뷰({0}건)를 제출했어요.', result.submittedCount)}
                   </span>
@@ -217,7 +229,7 @@ export function ReviewSubmitDialog({
                       {t('PR에서 보기')} <LinkExternalIcon size={ICON_SIZE.xs} />
                     </a>
                   )}
-                </div>
+                </Callout>
               </DialogBody>
               <DialogFooter className="shrink-0 justify-between bg-rail">
                 <span className="text-xs text-ink-muted tabular-nums" />
@@ -232,12 +244,12 @@ export function ReviewSubmitDialog({
             <>
               <DialogBody className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 <div className="flex flex-col gap-[7px]">
-                  <label htmlFor="review-markdown-preview" className="text-sm font-medium text-ink-muted">
+                  <FieldLabel htmlFor="review-markdown-preview">
                     {t('로컬/데모 세션용 마크다운 리뷰')}
-                  </label>
-                  <textarea
+                  </FieldLabel>
+                  <Textarea
                     id="review-markdown-preview"
-                    className={cn(TEXTAREA_CLASS, 'resize-none font-mono text-xs')}
+                    className="resize-none font-mono text-xs"
                     rows={14}
                     readOnly
                     value={result.markdown ?? ''}
@@ -262,7 +274,7 @@ export function ReviewSubmitDialog({
           <>
             <DialogBody className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               <div className="flex flex-col gap-[7px]">
-                <label className="text-sm font-medium text-ink-muted">{t('리뷰 결정')}</label>
+                <FieldLabel>{t('리뷰 결정')}</FieldLabel>
                 <div
                   className="grid grid-cols-3 gap-[3px] rounded-md border border-border bg-canvas p-[3px]"
                   role="group"
@@ -292,23 +304,29 @@ export function ReviewSubmitDialog({
               </div>
 
               <div className="flex flex-col gap-[7px]">
-                <label htmlFor="review-summary-body" className="text-sm font-medium text-ink-muted">
+                <FieldLabel htmlFor="review-summary-body">
                   {t('총평 (선택)')}
-                </label>
-                <textarea
+                </FieldLabel>
+                <Textarea
                   id="review-summary-body"
-                  className={cn(TEXTAREA_CLASS, 'min-h-[76px] max-h-[220px] resize-y')}
+                  className="min-h-[76px] max-h-[220px] resize-y"
                   rows={3}
                   placeholder={t('전반적인 리뷰 의견을 간단히 적어 주세요.')}
                   value={summaryBody}
                   onChange={(e) => setSummaryBody(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !submitting) {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
                 />
               </div>
 
               <div className="flex flex-col gap-[7px]">
-                <label className="text-sm font-medium text-ink-muted">
+                <FieldLabel>
                   {t('작성한 인라인 코멘트 ({0}건)', comments.length)}
-                </label>
+                </FieldLabel>
                 {comments.length === 0 ? (
                   <div className="flex items-center gap-2 rounded-md border-0 bg-canvas px-[13px] py-[11px] text-left text-sm leading-[1.5] text-ink-muted">
                     <CommentIcon size={14} className="shrink-0 text-ink-faint" />
@@ -397,13 +415,13 @@ export function ReviewSubmitDialog({
               </div>
 
               {missingReason && (
-                <div className="rounded-md bg-warn-soft p-3 text-xs leading-[1.5] text-warn">
+                <Callout variant="warn" size="sm">
                   {t('변경 요청 사유가 비어 있어요. 총평이나 인라인 코멘트를 같이 남겨 주세요.')}
-                </div>
+                </Callout>
               )}
 
               {error && (
-                <div className="rounded-md bg-danger-soft p-3 text-sm text-danger">{t(error)}</div>
+                <Callout variant="danger">{t(error)}</Callout>
               )}
             </DialogBody>
 
@@ -412,16 +430,22 @@ export function ReviewSubmitDialog({
                 {t('인라인 {0}건 포함', comments.length)}
               </span>
               <div className="inline-flex items-center gap-2">
-                <Button variant="ghost" onClick={onClose} disabled={submitting}>
-                  {t('취소')}
+                <Button variant="ghost" onClick={onClose} disabled={submitting} className="gap-1.5">
+                  <span>{t('취소')}</span>
+                  <Kbd
+                    size="sm"
+                    aria-hidden="true"
+                    className="text-ink-muted max-[640px]:hidden"
+                  >
+                    Esc
+                  </Kbd>
                 </Button>
                 <Button
                   type="submit"
                   variant="primary"
-                  className={isGithubPr ? activeMeta.submitClass : undefined}
+                  className={cn('gap-1.5', isGithubPr ? activeMeta.submitClass : undefined)}
                   disabled={submitting}
                 >
-                  <PaperAirplaneIcon size={ICON_SIZE.sm} />
                   <span>
                     {submitting
                       ? t('처리 중...')
@@ -429,6 +453,15 @@ export function ReviewSubmitDialog({
                         ? t(activeMeta.submitLabel)
                         : t('마크다운으로 생성')}
                   </span>
+                  {!submitting && (
+                    <Kbd
+                      size="sm"
+                      aria-hidden="true"
+                      className="border-current/25 bg-transparent text-current opacity-80 max-[640px]:hidden"
+                    >
+                      {SUBMIT_SHORTCUT}
+                    </Kbd>
+                  )}
                 </Button>
               </div>
             </DialogFooter>

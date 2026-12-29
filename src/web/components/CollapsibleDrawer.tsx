@@ -1,13 +1,7 @@
 import { useLanguage } from '../lib/i18n';
 import { ChevronRightIcon } from '@primer/octicons-react';
 import { cn, ICON_SIZE } from './ui';
-import type {
-  CommentSide,
-  DiffHunk,
-  ExistingPrComment,
-  InlineCommentDraft,
-  ViewMode,
-} from '../../shared/types';
+import type { DiffHunk } from '../../shared/types';
 import { HunkCard } from './HunkCard';
 
 interface CollapsibleDrawerProps {
@@ -15,25 +9,7 @@ interface CollapsibleDrawerProps {
   title: string;
   hunks: DiffHunk[];
   open: boolean;
-  viewMode: ViewMode;
-  comments: InlineCommentDraft[];
-  existingComments?: ExistingPrComment[];
-  symbolNotes?: Record<string, string>;
-  repoRoot?: string;
-  deltaHunkSet?: Set<string>;
   onToggle: () => void;
-  onAddComment: (payload: {
-    hunkId: string;
-    filePath: string;
-    side: CommentSide;
-    line: number;
-    startSide?: CommentSide;
-    startLine?: number;
-    body: string;
-  }) => void;
-  onUpdateComment: (id: string, body: string) => void;
-  onDeleteComment: (id: string) => void;
-  onExpandContext: (hunkId: string, direction: 'up' | 'down') => Promise<void>;
 }
 
 export function CollapsibleDrawer({
@@ -41,17 +17,7 @@ export function CollapsibleDrawer({
   title,
   hunks,
   open,
-  viewMode,
-  comments,
-  existingComments = [],
-  symbolNotes,
-  repoRoot,
-  deltaHunkSet,
   onToggle,
-  onAddComment,
-  onUpdateComment,
-  onDeleteComment,
-  onExpandContext,
 }: CollapsibleDrawerProps) {
   const { t } = useLanguage();
   if (hunks.length === 0) return null;
@@ -95,20 +61,7 @@ export function CollapsibleDrawer({
         <div className="min-h-0 overflow-hidden">
           <div className="flex flex-col gap-4 border-t border-border-subtle bg-canvas p-4">
             {hunks.map((h) => (
-              <HunkCard
-                key={h.id}
-                hunk={h}
-                viewMode={viewMode}
-                comments={comments.filter((c) => c.hunkId === h.id)}
-                existingComments={existingComments.filter((c) => c.filePath === h.filePath)}
-                symbolNotes={symbolNotes}
-                repoRoot={repoRoot}
-                isDeltaChanged={deltaHunkSet?.has(h.id)}
-                onAddComment={onAddComment}
-                onUpdateComment={onUpdateComment}
-                onDeleteComment={onDeleteComment}
-                onExpandContext={onExpandContext}
-              />
+              <HunkCard key={h.id} hunk={h} collapsible={false} />
             ))}
           </div>
         </div>

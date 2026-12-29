@@ -12,28 +12,9 @@ import {
   SlidersIcon,
   ThreeBarsIcon,
 } from '@primer/octicons-react';
+import { useReviewWorkspace } from '../context/ReviewWorkspaceContext';
 import { Button, cn, ICON_SIZE } from './ui';
-import type { ReviewSession, ThemeId, ViewMode } from '../../shared/types';
-
-interface TopBarProps {
-  session: ReviewSession;
-  theme: ThemeId;
-  viewMode: ViewMode;
-  commentCount: number;
-  deltaCount: number;
-  deltaOnly: boolean;
-  switchingTargetLabel?: string | null;
-  onChangeTheme: (theme: ThemeId) => void;
-  onChangeViewMode: (mode: ViewMode) => void;
-  onToggleDeltaOnly: () => void;
-  onOpenSourceDialog: () => void;
-  onOpenPalette: () => void;
-  onOpenSubmitDialog: () => void;
-  onOpenPrStatusDialog: () => void;
-  onToggleMobileRail: () => void;
-  mobileRailTriggerRef: React.Ref<HTMLButtonElement>;
-  mobileRailOpen: boolean;
-}
+import type { ThemeId } from '../../shared/types';
 
 const THEMES: Array<{ id: ThemeId; label: string; swatch: string }> = [
   { id: 'one-dark', label: 'One Dark', swatch: '#282c34' },
@@ -43,25 +24,31 @@ const THEMES: Array<{ id: ThemeId; label: string; swatch: string }> = [
   { id: 'one-light', label: 'One Light', swatch: '#fafafa' },
 ];
 
-export function TopBar({
-  session,
-  theme,
-  viewMode,
-  commentCount,
-  deltaCount,
-  deltaOnly,
-  switchingTargetLabel,
-  onChangeTheme,
-  onChangeViewMode,
-  onToggleDeltaOnly,
-  onOpenSourceDialog,
-  onOpenPalette,
-  onOpenSubmitDialog,
-  onOpenPrStatusDialog,
-  onToggleMobileRail,
-  mobileRailTriggerRef,
-  mobileRailOpen,
-}: TopBarProps) {
+export function TopBar() {
+  const {
+    session,
+    theme,
+    viewMode,
+    comments,
+    deltaHunkSet,
+    deltaOnly,
+    switchingTargetLabel,
+    setTheme: onChangeTheme,
+    setViewMode: onChangeViewMode,
+    toggleDeltaOnly: onToggleDeltaOnly,
+    openModal,
+    toggleMobileRail: onToggleMobileRail,
+    mobileRailTriggerRef,
+    isMobileViewport,
+    mobileRailOpen: rawMobileRailOpen,
+  } = useReviewWorkspace();
+  const commentCount = comments.length;
+  const deltaCount = deltaHunkSet.size;
+  const mobileRailOpen = isMobileViewport && rawMobileRailOpen;
+  const onOpenSourceDialog = () => openModal('source');
+  const onOpenPalette = () => openModal('palette');
+  const onOpenSubmitDialog = () => openModal('submit');
+  const onOpenPrStatusDialog = () => openModal('prStatus');
   const { t } = useLanguage();
   const [displayMenuOpen, setDisplayMenuOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);

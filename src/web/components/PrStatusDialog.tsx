@@ -18,13 +18,17 @@ import { CustomSelect } from './CustomSelect';
 import {
   Badge,
   Button,
+  Callout,
   cn,
   DialogBody,
   DialogFooter,
   DialogHeader,
   DialogShell,
   DialogTitle,
+  FieldLabel,
   ICON_SIZE,
+  Input,
+  Textarea,
   type BadgeVariant,
 } from './ui';
 
@@ -38,9 +42,6 @@ interface PrStatusDialogProps {
   onStatusChange: (next: PrStatusInfo | null) => void;
   onClose: () => void;
 }
-
-const INPUT_CLASS =
-  'h-9 rounded-md border border-border bg-canvas px-3 text-md text-ink-primary transition-[border-color,background-color,box-shadow] duration-120 hover:border-border-strong focus:border-border-strong focus:shadow-[0_0_0_3px_var(--accent-soft)] focus:outline-none';
 
 export function PrStatusDialog({
   open,
@@ -413,25 +414,23 @@ export function PrStatusDialog({
                       {confirmMerge && mergeMethod !== 'rebase' && (
                         <div className="flex flex-col gap-3 rounded-md border border-border bg-canvas p-3">
                           <div className="flex flex-col gap-[7px]">
-                            <label htmlFor="merge-commit-title" className="text-sm font-medium text-ink-muted">
+                            <FieldLabel htmlFor="merge-commit-title">
                               {mergeMethod === 'squash' ? t('Squash 커밋 제목') : t('머지 커밋 제목')}
-                            </label>
-                            <input
+                            </FieldLabel>
+                            <Input
                               id="merge-commit-title"
-                              type="text"
-                              className={INPUT_CLASS}
                               value={commitTitle}
                               onChange={(e) => setCommitTitle(e.target.value)}
                               placeholder={t('커밋 제목 입력')}
                             />
                           </div>
                           <div className="flex flex-col gap-[7px]">
-                            <label htmlFor="merge-commit-body" className="text-sm font-medium text-ink-muted">
+                            <FieldLabel htmlFor="merge-commit-body">
                               {t('커밋 메시지 (선택)')}
-                            </label>
-                            <textarea
+                            </FieldLabel>
+                            <Textarea
                               id="merge-commit-body"
-                              className="w-full resize-none rounded-sm border border-border bg-canvas px-3 py-2.5 text-md leading-[1.55] text-ink-primary placeholder:text-ink-faint focus:border-accent focus:outline-none"
+                              className="resize-none"
                               rows={4}
                               value={commitBody}
                               onChange={(e) => setCommitBody(e.target.value)}
@@ -446,14 +445,10 @@ export function PrStatusDialog({
               )}
 
               {mergeSuccess && (
-                <div className="rounded-md bg-success-soft p-3 text-sm text-success">
-                  {mergeSuccess}
-                </div>
+                <Callout variant="success">{mergeSuccess}</Callout>
               )}
               {(error ?? statusError) && (
-                <div className="rounded-md bg-danger-soft p-3 text-sm text-danger">
-                  {t(error ?? statusError ?? '')}
-                </div>
+                <Callout variant="danger">{t(error ?? statusError ?? '')}</Callout>
               )}
             </DialogBody>
 
