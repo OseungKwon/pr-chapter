@@ -135,16 +135,18 @@ export function AnalyzeProgress({
         </div>
       </div>
 
-      {stage === 'ai' && aiBlocks && (
+      {stage === 'ai' && (
         <div className="mt-3 grid gap-1.5 font-mono text-xs text-ink-muted">
-          <span>
-            {t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
-              Math.floor(100 * aiBlocks.received / aiBlocks.total))}
-          </span>
+          {aiBlocks && (
+            <span>
+              {t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
+                Math.floor(100 * aiBlocks.received / aiBlocks.total))}
+            </span>
+          )}
           <progress
             aria-label={t('AI 배정 수신 블록')}
-            max={aiBlocks.total}
-            value={aiBlocks.received}
+            max={aiBlocks ? aiBlocks.total : undefined}
+            value={aiBlocks ? aiBlocks.received : undefined}
             className="h-1 w-full appearance-none overflow-hidden rounded-full border-0 bg-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-accent [&::-moz-progress-bar]:transition-[width] [&::-moz-progress-bar]:duration-[220ms] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-accent [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-[220ms]"
           />
         </div>

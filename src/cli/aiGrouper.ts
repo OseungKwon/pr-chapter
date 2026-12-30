@@ -60,7 +60,6 @@ const ENGINE_LABELS: Record<AiEngineId, string> = {
   gemini: 'Gemini CLI · 로컬 분석',
   codex: 'Codex CLI · 로컬 분석',
   heuristic: '규칙 기반 로컬 분류',
-  demo: '합성 데모 PR (샘플)',
 };
 
 export function aiCliEnvironment(): NodeJS.ProcessEnv {
@@ -204,6 +203,7 @@ function runCliSubprocess(
     reasoningEffort?: ReasoningEffort;
     aiTimeoutSeconds: AiTimeoutSeconds;
     expectedIds: ReadonlySet<string>;
+    fileToIds?: ReadonlyMap<string, readonly string[]>;
     onProgress?: AnalyzeProgressCallback;
     signal?: AbortSignal;
   },
@@ -256,7 +256,8 @@ function runCliSubprocess(
     let stderr = '';
     let receivedBytes = 0;
     let lastEmitAt = 0;
-    const observeBlocks = onProgress && trackAiBlocks(options.expectedIds);
+    const observeBlocks =
+      onProgress && trackAiBlocks(options.expectedIds, { fileToIds: options.fileToIds });
     const emitChunk = (streamLabel: 'stdout' | 'stderr', chunk: string) => {
       receivedBytes += Buffer.byteLength(chunk);
       if (!onProgress || signal?.aborted) return;
@@ -722,6 +723,18 @@ export async function buildReviewSession(params: {
         symbolGraph.hunkSymbols,
         language,
       );
+      const fileToIds = new Map<string, string[]>();
+      const realToShortId = new Map<string, string>();
+      for (const [shortId, realId] of shortIdToReal.entries()) {
+        realToShortId.set(realId, shortId);
+      }
+      for (const h of nonNoiseHunks) {
+        const shortId = realToShortId.get(h.id);
+        if (!shortId) continue;
+        const list = fileToIds.get(h.filePath);
+        if (list) list.push(shortId);
+        else fileToIds.set(h.filePath, [shortId]);
+      }
       onProgress?.({
         stage: 'ai',
         label: '{0} CLI 실행 중',
@@ -737,6 +750,7 @@ export async function buildReviewSession(params: {
         reasoningEffort,
         aiTimeoutSeconds,
         expectedIds: new Set(shortIdToReal.keys()),
+        fileToIds,
         onProgress,
         signal,
       });
