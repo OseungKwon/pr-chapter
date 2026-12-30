@@ -8,7 +8,7 @@ Review GitHub pull requests and local Git diffs in a browser. Instead of steppin
 
 ![pr-chapter walkthrough — HomeWorkspace to PR #2 review and submit drawer](docs/walkthrough-hero.webp)
 
-[Watch the full walkthrough video (MP4, ~41s, English UI)](docs/pr-chapter-walkthrough-en.mp4)
+https://github.com/user-attachments/assets/17dee99f-e24e-4d03-b7d3-5f8c29f6aea7
 
 Recorded against a real open PR on this repository (`OseungKwon/pr-chapter` PR #2, 34 files / 89 hunks, `+2153 -1177`):
 - Browse saved repositories and open PRs from **HomeWorkspace** (`Repositories`, `Review requests`, `My PRs`, `All open PRs`, `Open` / `Merged` / `Closed` filters, `Hide drafts`)
