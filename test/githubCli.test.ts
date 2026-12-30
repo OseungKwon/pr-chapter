@@ -4,7 +4,7 @@ import os, { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { readCachedSession, readSeenSnapshot, writeCachedSession, writeSeenSnapshot } from '../src/cli/cacheStore.js';
-import { createDemoSession } from '../src/cli/demoData.js';
+import { createDemoSession } from './fixtures/sampleSession.js';
 import { describeGithubCliError, githubCliEnvironment } from '../src/cli/githubCli.js';
 import { startViewerServer } from '../src/cli/server.js';
 import type { EnvironmentInfo } from '../src/shared/types.js';

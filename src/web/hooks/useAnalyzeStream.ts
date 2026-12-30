@@ -8,7 +8,7 @@ import type { AnalyzeProgressState } from '../components/AnalyzeProgress';
 import { useLanguage } from '../lib/i18n';
 
 export interface ReanalyzePayload {
-  source: 'current' | 'pr' | 'git' | 'demo';
+  source: 'current' | 'pr' | 'git';
   prRef?: string;
   headSha?: string;
   base?: string;
@@ -71,10 +71,7 @@ export function useAnalyzeStream({
       let mode: 'switch' | 'reanalyze' = 'reanalyze';
       let targetLabel = session?.meta.title ?? t('현재 변경 내역');
 
-      if (payload.source === 'demo') {
-        mode = session?.meta.kind === 'demo' ? 'reanalyze' : 'switch';
-        targetLabel = t('샘플 데모 PR');
-      } else if (payload.source === 'pr') {
+      if (payload.source === 'pr') {
         const ref = (payload.prRef ?? '').trim();
         const numMatch = ref.match(/^#?(\d+)$/);
         const isSamePr =

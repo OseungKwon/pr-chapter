@@ -100,10 +100,10 @@ export interface FeatureGroup {
 
 export type CliEngineId = 'agy' | 'claude' | 'gemini' | 'codex';
 
-export type AiEngineId = CliEngineId | 'heuristic' | 'demo';
+export type AiEngineId = CliEngineId | 'heuristic';
 
 export interface PrSourceMeta {
-  kind: 'github-pr' | 'git-diff' | 'demo';
+  kind: 'github-pr' | 'git-diff';
   title: string;
   subtitle: string;
   body?: string;

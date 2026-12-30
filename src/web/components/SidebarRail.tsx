@@ -10,7 +10,7 @@ import {
   XIcon,
 } from '@primer/octicons-react';
 import { useReviewWorkspace } from '../context/ReviewWorkspaceContext';
-import { Badge, Button, cn, ICON_SIZE } from './ui';
+import { Button, cn, ICON_SIZE } from './ui';
 import { OVERVIEW_GROUP_ID } from './PrOverview';
 import type { FeatureGroup } from '../../shared/types';
 
@@ -219,11 +219,6 @@ export function SidebarRail() {
               pr-chapter
             </span>
             <div className="inline-flex items-center gap-1">
-              {!switchingTargetLabel && session.meta.isSynthetic && !mobileOpen && (
-                <div className="inline-flex items-center gap-1">
-                  <Badge variant="warn">{t('샘플')}</Badge>
-                </div>
-              )}
               <Button
                 variant="ghost"
                 size="sm"

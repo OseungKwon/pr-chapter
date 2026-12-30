@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { createDemoSession } from '../src/cli/demoData.js';
+import { createDemoSession } from './fixtures/sampleSession.js';
 import { parseUnifiedDiff } from '../src/cli/diffParser.js';
 import { startViewerServer } from '../src/cli/server.js';
 import type { AnalyzeProgressEvent, Language, ReviewSession } from '../src/shared/types.js';
