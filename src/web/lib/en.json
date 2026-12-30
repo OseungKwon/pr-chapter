@@ -368,6 +368,8 @@
   "캐시 적중": "Cache hit",
   "이전 분석 결과 불러옴": "Loaded a previous analysis",
   "{0} CLI 실행 중": "Running the {0} CLI",
+  "{0} CLI 증분 분석 중": "Running incremental analysis with the {0} CLI",
+  "변경 hunk {0}개만 분석 (기존 그룹 재사용)": "Analyzing {0} changed hunk(s) only (reusing existing groups)",
   "{0} CLI 응답 수신 중": "Receiving the {0} CLI response",
   "{0} KB 수신": "Received {0} KB",
   "{0}개 핵심 hunk": "{0} core hunks",
