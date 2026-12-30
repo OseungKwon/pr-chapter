@@ -18,13 +18,13 @@ const STAGE_ORDER: AnalyzeStageId[] = ['fetch', 'parse', 'cache', 'ai', 'validat
 
 const STAGE_PROGRESS_BASE: Record<AnalyzeStageId, number> = {
   fetch: 0,
-  parse: 10,
-  cache: 20,
-  ai: 25,
-  validate: 92,
+  parse: 20,
+  cache: 40,
+  ai: 60,
+  validate: 80,
 };
 
-const AI_PROGRESS_SPAN = 65; // 25% -> 90% driven by real aiBlocks ratio
+const AI_PROGRESS_SPAN = 20; // 60% -> 80% driven by real aiBlocks ratio
 
 const STAGES = {
   fetch: { label: '변경 내역', title: '변경 내역을 불러오고 있어요', icon: FileDiffIcon },
@@ -158,8 +158,8 @@ export function AnalyzeProgress({
       </div>
 
       <div className="mt-3 grid gap-1.5 font-mono text-xs text-ink-muted">
-        <div className="flex items-center justify-between gap-2">
-          <span>
+        <div className="flex min-h-4 items-center justify-between gap-2 tabular-nums">
+          <span className="truncate">
             {stage === 'ai' && aiBlocks
               ? t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
                 Math.floor(100 * aiBlocks.received / aiBlocks.total))
@@ -170,7 +170,7 @@ export function AnalyzeProgress({
           aria-label={t('분석 진행')}
           max={100}
           value={overallPercent}
-          className="h-1.5 w-full appearance-none overflow-hidden rounded-full border-0 bg-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-accent [&::-moz-progress-bar]:transition-[width] [&::-moz-progress-bar]:duration-[280ms] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-accent [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-[280ms]"
+          className="h-1.5 w-full appearance-none overflow-hidden rounded-full border-0 bg-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-accent [&::-moz-progress-bar]:transition-[width] [&::-moz-progress-bar]:duration-500 [&::-moz-progress-bar]:ease-out [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-accent [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-500 [&::-webkit-progress-value]:ease-out"
         />
       </div>
 
