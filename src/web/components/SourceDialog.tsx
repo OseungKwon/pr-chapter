@@ -88,6 +88,17 @@ export function SourceDialog({
   const isHome = variant === 'home';
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isHome) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open, isHome]);
   const [nav, setNav] = useState<ModalNavId>('all');
   const [search, setSearch] = useState('');
   const [prState, setPrState] = useState<PrListState>('open');
@@ -486,9 +497,16 @@ export function SourceDialog({
 
   return (
     <DialogShell
-      open={open}
-      onClose={onClose}
+      ref={dialogRef}
+      size="lg"
       className="w-[min(760px,calc(100vw-32px))] overflow-hidden"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       {content}
     </DialogShell>
