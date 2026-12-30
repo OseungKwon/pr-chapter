@@ -4,6 +4,7 @@ import type {
   PrCheckItem,
   PrLabelInfo,
   PrListItem,
+  PrListState,
   PrMetaKind,
   PrMetaOptions,
   PrReviewerInfo,
@@ -45,16 +46,17 @@ async function resolveOwnerRepo(
 export async function listOpenPrs(
   cwd: string,
   filter: 'all' | 'review-requested' = 'all',
+  state: PrListState = 'open',
 ): Promise<PrListItem[]> {
   const args = [
     'pr',
     'list',
     '--state',
-    'open',
+    state,
     '--limit',
     '50',
     '--json',
-    'number,title,author,headRefName,baseRefName,updatedAt,reviewDecision,isDraft,url,additions,deletions,latestReviews,reviewRequests,headRefOid',
+    'number,title,author,headRefName,baseRefName,updatedAt,reviewDecision,isDraft,state,url,additions,deletions,latestReviews,reviewRequests,headRefOid',
   ];
   if (filter === 'review-requested') {
     args.push('--search', 'review-requested:@me');
@@ -86,6 +88,7 @@ export async function listOpenPrs(
     updatedAt: string;
     reviewDecision?: string;
     isDraft?: boolean;
+    state?: string;
     url?: string;
     additions?: number;
     deletions?: number;
@@ -116,6 +119,7 @@ export async function listOpenPrs(
       updatedAt: item.updatedAt,
       reviewDecision: item.reviewDecision || undefined,
       isDraft: Boolean(item.isDraft),
+      state: item.state || state.toUpperCase(),
       url: item.url || undefined,
       additions: typeof item.additions === 'number' ? item.additions : undefined,
       deletions: typeof item.deletions === 'number' ? item.deletions : undefined,
@@ -129,17 +133,21 @@ export async function listOpenPrs(
 export async function searchMyPrs(
   cwd: string,
   mode: 'review-requested' | 'authored',
+  state: PrListState = 'open',
 ): Promise<PrListItem[]> {
   const args = [
     'search',
     'prs',
-    '--state',
-    'open',
     '--limit',
     '40',
     '--json',
-    'number,title,author,repository,url,updatedAt,isDraft',
+    'number,title,author,repository,url,updatedAt,isDraft,state',
   ];
+  if (state === 'merged') {
+    args.push('--merged');
+  } else {
+    args.push('--state', state);
+  }
   if (mode === 'review-requested') {
     args.push('--review-requested', '@me');
   } else {
@@ -167,6 +175,7 @@ export async function searchMyPrs(
     url?: string;
     updatedAt: string;
     isDraft?: boolean;
+    state?: string;
   }>;
 
   return raw.map((item) => ({
@@ -177,6 +186,7 @@ export async function searchMyPrs(
     baseRefName: '',
     updatedAt: item.updatedAt,
     isDraft: Boolean(item.isDraft),
+    state: item.state || state.toUpperCase(),
     repoFullName: item.repository?.nameWithOwner || undefined,
     url: item.url || undefined,
   }));

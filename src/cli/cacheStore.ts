@@ -51,31 +51,57 @@ export function computePrCacheId(prUrl: string | undefined): string | undefined 
 }
 
 export async function readCachedPrSyncMap(
+  cwd: string,
   ttlDays: CacheTtlDays = DEFAULT_CACHE_TTL_DAYS,
 ): Promise<Map<string, Set<string>>> {
   const result = new Map<string, Set<string>>();
-  const root = getCacheRoot();
+  const dirPath = getRepoCacheDir(cwd);
   const cutoff = Date.now() - ttlDays * DAY_MS;
 
-  const repoDirs = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
-  for (const dirEntry of repoDirs) {
-    if (!dirEntry.isDirectory()) continue;
-    const dirPath = path.join(root, dirEntry.name);
-    const files = await fs.readdir(dirPath).catch(() => []);
-    for (const file of files) {
-      const match = /^pr-([a-f0-9]{24})-[a-f0-9]{16}-[\w-]+\.json$/.exec(file);
-      if (!match) continue;
-      const prId = match[1];
-      if (await hasMergeMarker(dirPath, prId)) continue;
-      const fullPath = path.join(dirPath, file);
-      const envelope = await readFreshCacheEnvelope(fullPath, cutoff);
-      if (!envelope) continue;
-      const set = result.get(prId) ?? new Set<string>();
-      if (envelope.session.headSha) set.add(envelope.session.headSha);
-      result.set(prId, set);
-    }
+  const files = await fs.readdir(dirPath).catch(() => []);
+  for (const file of files) {
+    const match = /^pr-([a-f0-9]{24})-[a-f0-9]{16}-[\w-]+\.json$/.exec(file);
+    if (!match) continue;
+    const prId = match[1];
+    if (await hasMergeMarker(dirPath, prId)) continue;
+    const fullPath = path.join(dirPath, file);
+    const envelope = await readFreshCacheEnvelope(fullPath, cutoff);
+    if (!envelope) continue;
+    const set = result.get(prId) ?? new Set<string>();
+    if (envelope.session.headSha) set.add(envelope.session.headSha);
+    result.set(prId, set);
   }
   return result;
+}
+
+export async function readCachedSessionByPrUrl(
+  cwd: string,
+  prUrl: string,
+  expectedHeadSha: string | undefined,
+  ttlDays: CacheTtlDays = DEFAULT_CACHE_TTL_DAYS,
+): Promise<ReviewSession | null> {
+  const prId = computePrCacheId(prUrl);
+  if (!prId) return null;
+  const dirPath = getRepoCacheDir(cwd);
+  if (await hasMergeMarker(dirPath, prId)) return null;
+  const cutoff = Date.now() - ttlDays * DAY_MS;
+  const prefix = `pr-${prId}-`;
+  const files = await fs.readdir(dirPath).catch(() => []);
+
+  let newest: { mtime: number; session: ReviewSession } | null = null;
+  for (const file of files) {
+    if (!file.startsWith(prefix) || !isAnalysisFile(file)) continue;
+    const fullPath = path.join(dirPath, file);
+    const mtime = await readCacheMtime(fullPath);
+    if (mtime === undefined || mtime <= cutoff) continue;
+    const envelope = await readFreshCacheEnvelope(fullPath, cutoff);
+    if (!envelope) continue;
+    if (expectedHeadSha && envelope.session.headSha !== expectedHeadSha) continue;
+    if (!newest || mtime > newest.mtime) {
+      newest = { mtime, session: envelope.session };
+    }
+  }
+  return newest ? { ...newest.session, cached: true } : null;
 }
 
 function getPrCacheId(meta: PrSourceMeta): string | undefined {
