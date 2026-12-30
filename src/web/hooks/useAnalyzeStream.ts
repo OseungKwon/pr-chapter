@@ -10,6 +10,7 @@ import { useLanguage } from '../lib/i18n';
 export interface ReanalyzePayload {
   source: 'current' | 'pr' | 'git' | 'demo';
   prRef?: string;
+  headSha?: string;
   base?: string;
   engine?: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
   model?: string;
@@ -55,6 +56,7 @@ export function useAnalyzeStream({
       const resolvedPayload: ReanalyzePayload = {
         source: payload.source,
         prRef: payload.prRef,
+        headSha: payload.headSha,
         base: payload.base,
         engine: payload.engine ?? settings.defaultEngine,
         model: payload.model ?? settings.model,

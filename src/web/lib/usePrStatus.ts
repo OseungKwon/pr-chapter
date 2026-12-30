@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { readLocalCache, writeLocalCache } from './localCache';
 import type { PrStatusInfo, ReviewSession } from '../../shared/types';
 
 const PR_STATUS_INTERVAL_MS = 60_000;
 const FOCUS_THROTTLE_MS = 10_000;
+const PR_STATUS_CACHE_PREFIX = 'pr-chapter:pr-status:';
 
 export interface UsePrStatusResult {
   status: PrStatusInfo | null;
@@ -51,6 +53,9 @@ export function usePrStatus(
         if (activeSessionRef.current === targetSession) {
           setStatus(data);
           lastFetchedAtRef.current = Date.now();
+          if (prUrl || targetSession) {
+            writeLocalCache(`${PR_STATUS_CACHE_PREFIX}${prUrl ?? targetSession}`, data);
+          }
         }
       } catch (err) {
         if (activeSessionRef.current === targetSession && !options?.silent) {
@@ -77,10 +82,14 @@ export function usePrStatus(
       return;
     }
 
-    setStatus(null);
+    const cachedStatus = readLocalCache<PrStatusInfo | null>(
+      `${PR_STATUS_CACHE_PREFIX}${prUrl ?? sessionId}`,
+      null,
+    );
+    setStatus(cachedStatus);
     setError(null);
     lastFetchedAtRef.current = 0;
-    void fetchStatus({ force: true });
+    void fetchStatus({ force: true, silent: Boolean(cachedStatus) });
 
     const onVisibleCheck = () => {
       if (document.visibilityState === 'visible') {

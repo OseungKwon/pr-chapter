@@ -4,6 +4,7 @@ import { useLanguage } from './lib/i18n';
 import { loadSavedTheme, loadViewMode, saveTheme, saveViewMode } from './lib/storage';
 import { usePrHeadUpdate } from './lib/usePrHeadUpdate';
 import { usePrStatus } from './lib/usePrStatus';
+import { useDelayedLoading } from './lib/useDelayedLoading';
 import { useViewport } from './hooks/useViewport';
 import { useEnvironmentAndSettings } from './hooks/useEnvironmentAndSettings';
 import { useInlineComments } from './hooks/useInlineComments';
@@ -191,6 +192,11 @@ export function App() {
     viewport.closeMobileRail,
   ]);
 
+  const showBootSkeleton = useDelayedLoading(
+    !review.session && !review.showHome && !review.loadError,
+    150,
+  );
+
   if (review.loadError) {
     return (
       <main className="mx-auto max-w-reading px-6 py-10">
@@ -201,15 +207,10 @@ export function App() {
     );
   }
 
-  if (!review.session) {
-    return <AppBootSkeleton ariaLabel={t('변경 내역을 불러오는 중입니다...')} />;
-  }
-
-  const session = review.session;
-  const settingsDialog = (
+  const settingsDialog = review.session ? (
     <SettingsDialog
       open={activeModal === 'settings'}
-      session={session}
+      session={review.session}
       settings={env.settings}
       envInfo={env.envInfo}
       envLoading={env.envLoading}
@@ -218,9 +219,62 @@ export function App() {
       onClose={() => setActiveModal(null)}
       onSave={handleSaveSettings}
     />
-  );
+  ) : null;
 
-  if (review.showHome || !review.activeGroup || !workspaceValue) {
+  if (review.showHome) {
+    return (
+      <>
+        <HomeWorkspace
+          envInfo={env.envInfo}
+          onOpenSettings={() => setActiveModal('settings')}
+          onChangeCwd={env.changeCwd}
+          onApply={async (payload) => {
+            if (payload.source === 'pr' && payload.prRef) {
+              const match = payload.prRef.match(/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i);
+              if (match) {
+                const targetRepo = match[1].toLowerCase();
+                try {
+                  const res = await fetch('/api/repos');
+                  if (res.ok) {
+                    const data = (await res.json()) as {
+                      repos?: Array<{ cwd: string; repoFullName?: string }>;
+                    };
+                    const matched = data.repos?.find(
+                      (r) => r.repoFullName?.toLowerCase() === targetRepo,
+                    );
+                    if (matched && matched.cwd !== env.envInfo?.cwd) {
+                      await env.changeCwd(matched.cwd);
+                    }
+                  }
+                } catch {
+                  // proceed opening PR even if repo auto-sync fails
+                }
+              }
+            }
+            review.setShowHome(false);
+            await stream.reanalyze(payload);
+          }}
+        />
+        {settingsDialog}
+      </>
+    );
+  }
+
+  if (!review.session) {
+    if (!showBootSkeleton) {
+      return <div className="min-h-screen bg-canvas" aria-hidden="true" />;
+    }
+    return (
+      <AppBootSkeleton
+        variant="review"
+        ariaLabel={t('변경 내역을 불러오는 중입니다...')}
+      />
+    );
+  }
+
+  const session = review.session;
+
+  if (!review.activeGroup || !workspaceValue) {
     return (
       <>
         <HomeWorkspace
@@ -417,6 +471,7 @@ export function App() {
           session={session}
           envInfo={env.envInfo}
           onClose={() => setActiveModal(null)}
+          onGoHome={review.goHome}
           onOpenSettings={() => setActiveModal('settings')}
           onApply={stream.reanalyze}
         />
