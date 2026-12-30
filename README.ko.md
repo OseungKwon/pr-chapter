@@ -26,20 +26,29 @@ GitHub PR과 로컬 Git 변경 내역을 브라우저에서 리뷰하는 도구�
 
 ## 설치 및 빠른 시작
 
-Node.js 22 이상, npm, Git이 필요합니다. 아래 명령은 POSIX 셸 기준입니다.
+Node.js 26 이상, npm, Git이 필요합니다. 아래 명령은 POSIX 셸 기준입니다.
 
 ```sh
 git clone https://github.com/OseungKwon/pr-chapter.git
 cd pr-chapter
 npm ci
 npm run build
-npm run start:demo
+npm start
 ```
 
-`http://127.0.0.1:4173`에서 샘플 PR이 열려 저장소나 AI CLI를 연결하기 전에 바로 둘러볼 수 있습니다. 포트를 바꾸고 브라우저를 직접 열려면 아래처럼 실행합니다.
+`http://127.0.0.1:4173`에서 뷰어가 열립니다. 현재 저장소에 변경 내역이 있으면 바로 분석해 열고, 없으면 홈 화면에서 저장소나 PR을 고를 수 있습니다. 어느 저장소에서나 바로 실행하려면 전역으로 링크해 사용하세요.
 
 ```sh
-npm run start:demo -- --port 4180 --no-open
+npm link
+cd /path/to/your/repo
+pr-chapter                 # 로컬 변경 내역 또는 홈 화면 열기
+pr-chapter --pr 42         # 특정 GitHub PR 열기
+```
+
+포트를 바꾸고 브라우저를 직접 열려면 아래처럼 실행합니다.
+
+```sh
+npm start -- --port 4180 --no-open
 ```
 
 ## 사용법
@@ -75,7 +84,6 @@ node "$viewer" --pr https://github.com/owner/repo/pull/42
 | `--pr <번호\|URL>` | `gh` CLI로 GitHub PR 불러오기 |
 | `--base <ref>` / `--head <ref>` | 특정 Git 범위 비교 |
 | `--staged` | 스테이징된 변경 내역만 리뷰 |
-| `--demo` | 내장 샘플 PR로 바로 열기 |
 | `--ai <auto\|agy\|claude\|gemini\|codex\|none>` | 사용할 로컬 AI CLI 선택 (`none`은 규칙 기반 분류) |
 | `--no-cache` | 기존 분석 캐시를 무시하고 새로 분석 |
 | `--port <번호>` | 로컬 웹 서버 포트 (기본값: `4173`) |
@@ -136,7 +144,7 @@ npm run dev:cli
 npm run dev:web
 ```
 
-`http://localhost:5173`을 열면 Vite가 `/api` 요청을 `127.0.0.1:4174` 데모 서버로 전달합니다.
+`http://localhost:5173`을 열면 Vite가 `/api` 요청을 `127.0.0.1:4174` 로컬 서버로 전달합니다.
 
 ```sh
 npm test

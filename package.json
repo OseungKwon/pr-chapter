@@ -3,17 +3,19 @@
   "version": "0.1.0",
   "description": "Local semantic PR review CLI and web viewer that groups diffs by feature flow",
   "type": "module",
+  "engines": {
+    "node": ">=26.0.0"
+  },
   "bin": {
     "pr-chapter": "./dist/cli/index.js"
   },
   "scripts": {
     "dev:web": "vite",
-    "dev:cli": "tsx src/cli/index.ts --demo --no-open --port 4174",
+    "dev:cli": "tsx src/cli/index.ts --no-open --port 4174",
     "build:web": "vite build",
     "build:cli": "tsc -p tsconfig.cli.json && chmod +x dist/cli/index.js",
     "build": "npm run build:web && npm run build:cli",
     "start": "node dist/cli/index.js",
-    "start:demo": "node dist/cli/index.js --demo",
     "test": "node --import tsx --test test/githubCli.test.ts test/i18n.test.ts test/aiBlockProgress.test.ts test/cacheStore.test.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.cli.json --noEmit"
   },
