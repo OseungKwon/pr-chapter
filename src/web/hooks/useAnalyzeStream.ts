@@ -195,6 +195,18 @@ export function useAnalyzeStream({
         if (!finalSession) {
           throw new Error('분석 결과를 받지 못했어요.');
         }
+        setAnalyzingState((prev) =>
+          prev
+            ? {
+                ...prev,
+                stage: 'validate',
+                completedStages: ['fetch', 'parse', 'cache', 'ai', 'validate'],
+                completed: true,
+              }
+            : prev,
+        );
+        await new Promise((resolve) => window.setTimeout(resolve, 320));
+        if (request.signal.aborted) return;
         onSessionReady(finalSession);
       } catch (err) {
         if (!request.signal.aborted) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../lib/i18n';
 import {
   ChecklistIcon,
@@ -25,6 +25,7 @@ const STAGE_PROGRESS_BASE: Record<AnalyzeStageId, number> = {
 };
 
 const AI_PROGRESS_SPAN = 20; // 60% -> 80% driven by real aiBlocks ratio
+const AI_WAIT_CAP = 16; // while waiting for first block, ease smoothly 60% -> 76%
 
 const STAGES = {
   fetch: { label: '변경 내역', title: '변경 내역을 불러오고 있어요', icon: FileDiffIcon },
@@ -47,11 +48,22 @@ const AI_OUTPUT_CUES = [
 
 const AI_CUE_INTERVAL_MS = 12000;
 
-function computeOverallPercent(stage: AnalyzeStageId, aiBlocks?: AiBlockProgress): number {
-  if (stage === 'ai' && aiBlocks && aiBlocks.total > 0) {
-    const ratio = Math.min(1, Math.max(0, aiBlocks.received / aiBlocks.total));
-    return Math.round(STAGE_PROGRESS_BASE.ai + AI_PROGRESS_SPAN * ratio);
+function computeTargetPercent(
+  stage: AnalyzeStageId,
+  stageElapsedMs: number,
+  aiBlocks?: AiBlockProgress,
+  completed?: boolean,
+): number {
+  if (completed) return 100;
+  if (stage === 'ai') {
+    if (aiBlocks && aiBlocks.total > 0) {
+      const ratio = Math.min(1, Math.max(0, aiBlocks.received / aiBlocks.total));
+      return STAGE_PROGRESS_BASE.ai + AI_PROGRESS_SPAN * ratio;
+    }
+    const elapsedSec = Math.max(0, stageElapsedMs / 1000);
+    return STAGE_PROGRESS_BASE.ai + AI_WAIT_CAP * (1 - Math.exp(-elapsedSec / 18));
   }
+  if (stage === 'validate') return 90;
   return STAGE_PROGRESS_BASE[stage];
 }
 
@@ -60,6 +72,7 @@ export interface AnalyzeProgressState {
   mode: 'switch' | 'reanalyze';
   stage: AnalyzeStageId;
   completedStages: AnalyzeStageId[];
+  completed?: boolean;
   startedAt: number;
   stageStartedAt: number;
   firstOutputAt?: number;
@@ -79,12 +92,12 @@ export function AnalyzeProgress({
 }) {
   const { t } = useLanguage();
   const {
-    targetLabel, mode, stage, completedStages, startedAt, stageStartedAt,
+    targetLabel, mode, stage, completedStages, completed, startedAt, stageStartedAt,
     firstOutputAt, aiBlocks, label, detail, receivedBytes, logs,
   } = progress;
   const [now, setNow] = useState(startedAt);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(performance.now()), 1000);
+    const timer = window.setInterval(() => setNow(performance.now()), 250);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -117,7 +130,33 @@ export function AnalyzeProgress({
     stageDetail = undefined;
   }
   const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
-  const overallPercent = computeOverallPercent(stage, aiBlocks);
+  const rawTarget = computeTargetPercent(stage, stageElapsed, aiBlocks, completed);
+  const maxTargetRef = useRef(0);
+  if (rawTarget > maxTargetRef.current) {
+    maxTargetRef.current = rawTarget;
+  }
+  const targetPercent = completed ? 100 : maxTargetRef.current;
+
+  const [displayPercent, setDisplayPercent] = useState(() => targetPercent);
+  const displayRef = useRef(targetPercent);
+  useEffect(() => {
+    let rafId = 0;
+    const step = () => {
+      const diff = targetPercent - displayRef.current;
+      if (Math.abs(diff) < 0.25) {
+        displayRef.current = targetPercent;
+        setDisplayPercent(targetPercent);
+        return;
+      }
+      displayRef.current += diff * (completed ? 0.35 : 0.14);
+      setDisplayPercent(displayRef.current);
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [targetPercent, completed]);
+
+  const roundedPercent = Math.min(100, Math.round(displayPercent));
   const completedSet = new Set(completedStages);
   const outputSize = receivedBytes < 1024
     ? `${receivedBytes} B`
@@ -159,17 +198,17 @@ export function AnalyzeProgress({
       <div className="mt-3 grid gap-1.5 font-mono text-xs text-ink-muted">
         <div className="flex min-h-4 items-center justify-between gap-2 tabular-nums">
           <span className="truncate">
-            {stage === 'ai' && aiBlocks
+            {stage === 'ai' && aiBlocks && !completed
               ? t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
                 Math.floor(100 * aiBlocks.received / aiBlocks.total))
-              : `${overallPercent}%`}
+              : `${roundedPercent}%`}
           </span>
         </div>
         <progress
           aria-label={t('분석 진행')}
           max={100}
-          value={overallPercent}
-          className="h-1.5 w-full appearance-none overflow-hidden rounded-full border-0 bg-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-accent [&::-moz-progress-bar]:transition-[width] [&::-moz-progress-bar]:duration-500 [&::-moz-progress-bar]:ease-out [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-accent [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-500 [&::-webkit-progress-value]:ease-out"
+          value={displayPercent}
+          className="h-1.5 w-full appearance-none overflow-hidden rounded-full border-0 bg-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-accent"
         />
       </div>
 
