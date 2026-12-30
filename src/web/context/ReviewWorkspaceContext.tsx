@@ -25,6 +25,8 @@ export interface ReviewWorkspaceContextValue {
   deltaHunkSet: Set<string>;
   deltaOnly: boolean;
   toggleDeltaOnly: () => void;
+  showAllDelta: () => void;
+  markDeltaSeen: () => void;
   collapsedHunks: Set<string>;
   toggleCollapseHunk: (hunkId: string) => void;
   expandContext: (hunkId: string, direction: 'up' | 'down') => Promise<void>;

@@ -176,6 +176,8 @@ export interface SubmitReviewResponse {
   submittedCount: number;
 }
 
+export type PrListState = 'open' | 'merged' | 'closed';
+
 export type PrListFilter =
   | 'review-requested'
   | 'global-review-requested'
@@ -191,6 +193,7 @@ export interface PrListItem {
   updatedAt: string;
   reviewDecision?: string;
   isDraft: boolean;
+  state?: string;
   repoFullName?: string;
   url?: string;
   additions?: number;

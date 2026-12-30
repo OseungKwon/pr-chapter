@@ -1,5 +1,5 @@
-import type { ReviewSession } from '../../shared/types';
 import { useLanguage } from '../lib/i18n';
+import { useReviewWorkspace } from '../context/ReviewWorkspaceContext';
 import { Button, Callout } from './ui';
 
 interface PrHeadUpdate {
@@ -8,17 +8,12 @@ interface PrHeadUpdate {
 }
 
 interface WorkspaceBannersProps {
-  session: ReviewSession;
   prUpdate: PrHeadUpdate | null;
   refreshBlocked: boolean;
-  deltaOnly: boolean;
-  deltaCount: number;
   cancelledTarget: string | null;
   analyzeError: { message: string; target?: string } | null;
   onRefreshLatest: () => void;
   onDismissUpdate: () => void;
-  onShowAllDelta: () => void;
-  onMarkDeltaSeen: () => void;
   onDismissCancelled: () => void;
   onRetryAnalysis: () => void;
   onDismissError: () => void;
@@ -31,22 +26,19 @@ const LINK_BTN_ACCENT =
   'inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-accent hover:underline hover:underline-offset-2';
 
 export function WorkspaceBanners({
-  session,
   prUpdate,
   refreshBlocked,
-  deltaOnly,
-  deltaCount,
   cancelledTarget,
   analyzeError,
   onRefreshLatest,
   onDismissUpdate,
-  onShowAllDelta,
-  onMarkDeltaSeen,
   onDismissCancelled,
   onRetryAnalysis,
   onDismissError,
 }: WorkspaceBannersProps) {
   const { t } = useLanguage();
+  const { session, deltaOnly, deltaHunkSet, showAllDelta, markDeltaSeen } = useReviewWorkspace();
+  const deltaCount = deltaHunkSet.size;
 
   return (
     <>
@@ -88,13 +80,13 @@ export function WorkspaceBanners({
             {t('이전 확인 이후 새로 바뀐 블록 {0}만 보고 있어요.', t('{0}개', deltaCount))}
           </span>
           <div className="inline-flex shrink-0 items-center gap-3">
-            <button type="button" className={LINK_BTN_MUTED} onClick={onShowAllDelta}>
+            <button type="button" className={LINK_BTN_MUTED} onClick={showAllDelta}>
               {t('전체 보기')}
             </button>
             <button
               type="button"
               className={LINK_BTN_ACCENT}
-              onClick={onMarkDeltaSeen}
+              onClick={markDeltaSeen}
               title={t('지금 상태를 기준으로 저장해서 다음 새 커밋만 다시 보여줘요')}
             >
               {t('모두 확인함')}

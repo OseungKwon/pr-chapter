@@ -4,6 +4,7 @@ import { useLanguage } from './lib/i18n';
 import { loadSavedTheme, loadViewMode, saveTheme, saveViewMode } from './lib/storage';
 import { usePrHeadUpdate } from './lib/usePrHeadUpdate';
 import { usePrStatus } from './lib/usePrStatus';
+import { useDelayedLoading } from './lib/useDelayedLoading';
 import { useViewport } from './hooks/useViewport';
 import { useEnvironmentAndSettings } from './hooks/useEnvironmentAndSettings';
 import { useInlineComments } from './hooks/useInlineComments';
@@ -132,6 +133,43 @@ export function App() {
     }
   };
 
+  const handleOpenFromHome = useCallback(
+    async (payload: {
+      source: 'pr' | 'git';
+      prRef?: string;
+      headSha?: string;
+      base?: string;
+    }) => {
+      if (payload.source === 'pr' && payload.prRef) {
+        const match = payload.prRef.match(/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i);
+        if (match) {
+          const targetRepo = match[1].toLowerCase();
+          try {
+            const res = await fetch('/api/repos');
+            if (res.ok) {
+              const data = (await res.json()) as {
+                repos?: Array<{ cwd: string; repoFullName?: string }>;
+              };
+              const matched = data.repos?.find(
+                (r) => r.repoFullName?.toLowerCase() === targetRepo,
+              );
+              if (matched && matched.cwd !== env.envInfo?.cwd) {
+                await env.changeCwd(matched.cwd);
+              }
+            }
+          } catch {
+            // proceed opening PR even if repo auto-sync fails
+          }
+        }
+      }
+      review.setShowHome(false);
+      await stream.reanalyze(payload);
+    },
+    [env.envInfo?.cwd, env.changeCwd, review.setShowHome, stream.reanalyze],
+  );
+
+  const showAllDelta = useCallback(() => review.setDeltaOnly(false), [review.setDeltaOnly]);
+
   const effectiveViewMode: ViewMode = viewport.isMobileViewport ? 'unified' : viewMode;
 
   const workspaceValue = useMemo<ReviewWorkspaceContextValue | null>(() => {
@@ -152,6 +190,8 @@ export function App() {
       deltaHunkSet: review.deltaHunkSet,
       deltaOnly: review.deltaOnly,
       toggleDeltaOnly: review.toggleDeltaOnly,
+      showAllDelta,
+      markDeltaSeen: review.markDeltaSeen,
       collapsedHunks: review.collapsedHunks,
       toggleCollapseHunk: review.toggleCollapseHunk,
       expandContext: review.expandContext,
@@ -172,6 +212,8 @@ export function App() {
     review.deltaHunkSet,
     review.deltaOnly,
     review.toggleDeltaOnly,
+    showAllDelta,
+    review.markDeltaSeen,
     review.collapsedHunks,
     review.toggleCollapseHunk,
     review.expandContext,
@@ -191,6 +233,11 @@ export function App() {
     viewport.closeMobileRail,
   ]);
 
+  const showBootSkeleton = useDelayedLoading(
+    !review.session && !review.showHome && !review.loadError,
+    150,
+  );
+
   if (review.loadError) {
     return (
       <main className="mx-auto max-w-reading px-6 py-10">
@@ -201,15 +248,10 @@ export function App() {
     );
   }
 
-  if (!review.session) {
-    return <AppBootSkeleton ariaLabel={t('변경 내역을 불러오는 중입니다...')} />;
-  }
-
-  const session = review.session;
-  const settingsDialog = (
+  const settingsDialog = review.session ? (
     <SettingsDialog
       open={activeModal === 'settings'}
-      session={session}
+      session={review.session}
       settings={env.settings}
       envInfo={env.envInfo}
       envLoading={env.envLoading}
@@ -218,45 +260,40 @@ export function App() {
       onClose={() => setActiveModal(null)}
       onSave={handleSaveSettings}
     />
+  ) : null;
+
+  const homeView = (
+    <>
+      <HomeWorkspace
+        envInfo={env.envInfo}
+        onOpenSettings={() => setActiveModal('settings')}
+        onChangeCwd={env.changeCwd}
+        onApply={handleOpenFromHome}
+      />
+      {settingsDialog}
+    </>
   );
 
-  if (review.showHome || !review.activeGroup || !workspaceValue) {
+  if (review.showHome) {
+    return homeView;
+  }
+
+  if (!review.session) {
+    if (!showBootSkeleton) {
+      return <div className="min-h-screen bg-canvas" aria-hidden="true" />;
+    }
     return (
-      <>
-        <HomeWorkspace
-          envInfo={env.envInfo}
-          onOpenSettings={() => setActiveModal('settings')}
-          onChangeCwd={env.changeCwd}
-          onApply={async (payload) => {
-            if (payload.source === 'pr' && payload.prRef) {
-              const match = payload.prRef.match(/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i);
-              if (match) {
-                const targetRepo = match[1].toLowerCase();
-                try {
-                  const res = await fetch('/api/repos');
-                  if (res.ok) {
-                    const data = (await res.json()) as {
-                      repos?: Array<{ cwd: string; repoFullName?: string }>;
-                    };
-                    const matched = data.repos?.find(
-                      (r) => r.repoFullName?.toLowerCase() === targetRepo,
-                    );
-                    if (matched && matched.cwd !== env.envInfo?.cwd) {
-                      await env.changeCwd(matched.cwd);
-                    }
-                  }
-                } catch {
-                  // proceed opening PR even if repo auto-sync fails
-                }
-              }
-            }
-            review.setShowHome(false);
-            await stream.reanalyze(payload);
-          }}
-        />
-        {settingsDialog}
-      </>
+      <AppBootSkeleton
+        variant="review"
+        ariaLabel={t('변경 내역을 불러오는 중입니다...')}
+      />
     );
+  }
+
+  const session = review.session;
+
+  if (!review.activeGroup || !workspaceValue) {
+    return homeView;
   }
 
   const activeGroup = review.activeGroup;
@@ -319,11 +356,8 @@ export function App() {
                 }`}
               >
                 <WorkspaceBanners
-                  session={session}
                   prUpdate={prUpdate}
                   refreshBlocked={stream.refreshBlocked}
-                  deltaOnly={review.deltaOnly}
-                  deltaCount={review.deltaHunkSet.size}
                   cancelledTarget={stream.cancelledTarget}
                   analyzeError={stream.analyzeError}
                   onRefreshLatest={() =>
@@ -337,8 +371,6 @@ export function App() {
                     stream.setRefreshBlocked(false);
                     dismissPrUpdate();
                   }}
-                  onShowAllDelta={() => review.setDeltaOnly(false)}
-                  onMarkDeltaSeen={review.markDeltaSeen}
                   onDismissCancelled={() => stream.setCancelledTarget(null)}
                   onRetryAnalysis={stream.retryAnalysis}
                   onDismissError={() => stream.setAnalyzeError(null)}
@@ -417,6 +449,7 @@ export function App() {
           session={session}
           envInfo={env.envInfo}
           onClose={() => setActiveModal(null)}
+          onGoHome={review.goHome}
           onOpenSettings={() => setActiveModal('settings')}
           onApply={stream.reanalyze}
         />

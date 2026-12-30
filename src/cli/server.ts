@@ -28,6 +28,7 @@ import {
   computePrCacheId,
   pruneAnalysisCache,
   readCachedPrSyncMap,
+  readCachedSessionByPrUrl,
   writeSeenSnapshot,
 } from './cacheStore.js';
 import {
@@ -403,8 +404,11 @@ export async function startViewerServer(
     }
 
     if (reqUrl.pathname === '/api/repos' && req.method === 'GET') {
-      const currentInfo = await fetchEnvironmentInfo(activeCwd);
-      const repos = await upsertRecentRepo(currentInfo);
+      let repos = await readRecentRepos();
+      if (repos.length === 0) {
+        const currentInfo = await fetchEnvironmentInfo(activeCwd);
+        repos = await upsertRecentRepo(currentInfo);
+      }
       sendJson(res, 200, { repos, activeCwd });
       return;
     }
@@ -415,7 +419,14 @@ export async function startViewerServer(
         const target = typeof body.cwd === 'string' ? body.cwd.trim() : '';
         const current = await readRecentRepos();
         const next = current.filter((r) => r.cwd !== target);
+        if (next.length === 0) {
+          sendJson(res, 400, { error: '최소 한 개의 저장소는 남겨 두어야 해요.' });
+          return;
+        }
         const saved = await writeRecentRepos(next);
+        if (activeCwd === target) {
+          activeCwd = saved[0].cwd;
+        }
         sendJson(res, 200, { repos: saved, activeCwd });
       } catch (err) {
         sendJson(res, 400, {
@@ -427,7 +438,6 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/environment' && req.method === 'GET') {
       const info = await fetchEnvironmentInfo(activeCwd);
-      void upsertRecentRepo(info).catch(() => {});
       sendJson(res, 200, info);
       return;
     }
@@ -449,6 +459,14 @@ export async function startViewerServer(
         const stat = await fs.stat(target);
         if (!stat.isDirectory()) {
           sendJson(res, 400, { error: '디렉터리 경로가 아닙니다.' });
+          return;
+        }
+        try {
+          await execFileAsync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: target });
+        } catch {
+          sendJson(res, 400, {
+            error: 'git 저장소가 아니에요. .git 폴더가 있는 저장소를 선택해 주세요.',
+          });
           return;
         }
         activeCwd = target;
@@ -558,12 +576,14 @@ export async function startViewerServer(
           rawFilter === 'authored'
             ? rawFilter
             : 'all';
+        const rawState = reqUrl.searchParams.get('state');
+        const state = rawState === 'merged' || rawState === 'closed' ? rawState : 'open';
         const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
         const targetCwd = requestedCwd ? path.resolve(requestedCwd) : activeCwd;
         const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
         const annotateCache = async (items: PrListItem[]): Promise<PrListItem[]> => {
           const { cacheTtlDays } = await readSettings();
-          const syncMap = await readCachedPrSyncMap(cacheTtlDays);
+          const syncMap = await readCachedPrSyncMap(targetCwd, cacheTtlDays);
           return items.map((item) => {
             const prId = computePrCacheId(item.url);
             if (!prId) return { ...item, cacheStatus: undefined };
@@ -576,7 +596,7 @@ export async function startViewerServer(
           });
         };
 
-        const cacheKey = `${targetCwd}|${filter}`;
+        const cacheKey = `${targetCwd}|${filter}|${state}`;
         const cached = prListCache.get(cacheKey);
         if (!forceRefresh && cached && Date.now() - cached.fetchedAt < PR_LIST_CACHE_TTL_MS) {
           sendJson(res, 200, { prs: await annotateCache(cached.prs) });
@@ -584,10 +604,10 @@ export async function startViewerServer(
         }
         const prs =
           filter === 'global-review-requested'
-            ? await searchMyPrs(targetCwd, 'review-requested')
+            ? await searchMyPrs(targetCwd, 'review-requested', state)
             : filter === 'authored'
-              ? await searchMyPrs(targetCwd, 'authored')
-              : await listOpenPrs(targetCwd, filter);
+              ? await searchMyPrs(targetCwd, 'authored', state)
+              : await listOpenPrs(targetCwd, filter, state);
         prListCache.set(cacheKey, { fetchedAt: Date.now(), prs });
         sendJson(res, 200, { prs: await annotateCache(prs) });
       } catch (err) {
@@ -796,6 +816,22 @@ export async function startViewerServer(
         if (!prRef) {
           throw new Error('PR 번호 또는 URL을 입력하거나 목록에서 선택해 주세요.');
         }
+        const expectedHeadSha =
+          typeof body.headSha === 'string' && body.headSha.trim()
+            ? body.headSha.trim()
+            : undefined;
+        if (!noCache && body.refreshCache !== true && expectedHeadSha && /^https?:\/\//i.test(prRef)) {
+          const fastCached = await readCachedSessionByPrUrl(
+            cwd,
+            prRef,
+            expectedHeadSha,
+            savedSettings.cacheTtlDays,
+          );
+          if (fastCached) {
+            onProgress?.({ stage: 'cache', label: '캐시된 분석 결과를 바로 불러왔어요' });
+            return fastCached;
+          }
+        }
         onProgress?.({ stage: 'fetch', label: 'PR {0} diff 불러오는 중', labelValues: [prRef] });
         const loaded = await loadGithubPrDiff(prRef, cwd, signal);
         const hunks = parseUnifiedDiff(loaded.rawDiff);
@@ -815,7 +851,17 @@ export async function startViewerServer(
           label: base ? '{0} 기준 git diff 불러오는 중' : '로컬 git diff 불러오는 중',
           labelValues: base ? [base] : undefined,
         });
-        const loaded = await loadLocalGitDiff(cwd, { base, signal });
+        let loaded: Awaited<ReturnType<typeof loadLocalGitDiff>>;
+        try {
+          loaded = await loadLocalGitDiff(cwd, { base, signal });
+        } catch (err) {
+          signal?.throwIfAborted();
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/not a git repository/i.test(msg)) {
+            throw new Error('git 저장소가 아니에요. .git 폴더가 있는 저장소를 선택해 주세요.');
+          }
+          throw err;
+        }
         const hunks = parseUnifiedDiff(loaded.rawDiff);
         if (hunks.length === 0) {
           throw new Error(

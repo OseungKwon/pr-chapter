@@ -6,14 +6,14 @@ Review GitHub pull requests and local Git diffs in a browser. Instead of steppin
 
 ## Demo
 
-[![pr-chapter walkthrough — HomeWorkspace to PR #1 review and submit drawer](docs/walkthrough-preview.png)](docs/pr-chapter-walkthrough-en.mp4)
+![pr-chapter walkthrough — HomeWorkspace to PR #2 review and submit drawer](docs/walkthrough-hero.webp)
 
-[Watch the walkthrough video (MP4, ~59s, English UI)](docs/pr-chapter-walkthrough-en.mp4)
+https://github.com/user-attachments/assets/17dee99f-e24e-4d03-b7d3-5f8c29f6aea7
 
-Recorded against a real PR on this repository (`OseungKwon/pr-chapter` PR #1, 61 files / 217 hunks):
-- Browse saved repositories and open PRs from **HomeWorkspace** (`Repositories`, `My PRs`, `Review requests`, `All open PRs`, `Local Git diff`)
-- Compare **By feature (6)** vs **By file (61)** with **217/217 hunks · mapped 100%**
-- Filter hunks by layer (`Core logic`, `Call sites`, `All`), expand surrounding code context, and inspect isolated **Noise** and collapsed **Tests**
+Recorded against a real open PR on this repository (`OseungKwon/pr-chapter` PR #2, 34 files / 89 hunks, `+2153 -1177`):
+- Browse saved repositories and open PRs from **HomeWorkspace** (`Repositories`, `Review requests`, `My PRs`, `All open PRs`, `Open` / `Merged` / `Closed` filters, `Hide drafts`)
+- Compare **By feature (5)** vs **By file (34)** with **89/89 hunks · mapped 100%**
+- Filter hunks by layer (`Core logic`, `Types`, `Call sites`, `All`), expand surrounding code context, and inspect isolated **Noise** and collapsed **Tests**
 - Switch between **Unified / Split** diff layouts and themes (**One Dark**, **GitHub Dimmed**, **GitHub Dark**, **GitHub Light**, **One Light**)
 - Draft inline comments and open **Submit review** with the attached comment preview
 
@@ -26,20 +26,29 @@ Recorded against a real PR on this repository (`OseungKwon/pr-chapter` PR #1, 61
 
 ## Installation & Quick Start
 
-Requires Node.js 22 or later, npm, and Git. The commands below use a POSIX shell.
+Requires Node.js 26 or later, npm, and Git. The commands below use a POSIX shell.
 
 ```sh
 git clone https://github.com/OseungKwon/pr-chapter.git
 cd pr-chapter
 npm ci
 npm run build
-npm run start:demo
+npm start
 ```
 
-The sample PR opens at `http://127.0.0.1:4173` so you can explore the viewer before connecting a repository or an AI CLI. To pick a custom port and open the URL yourself:
+The viewer opens at `http://127.0.0.1:4173`. If the current repository has local changes they open immediately; otherwise the home screen opens so you can pick a repository or PR. To link `pr-chapter` globally so you can run it from any repository:
 
 ```sh
-npm run start:demo -- --port 4180 --no-open
+npm link
+cd /path/to/your/repo
+pr-chapter                 # Local diff or home screen
+pr-chapter --pr 42         # Open a specific GitHub PR
+```
+
+To pick a custom port and open the URL yourself:
+
+```sh
+npm start -- --port 4180 --no-open
 ```
 
 ## Usage
@@ -75,7 +84,6 @@ You can also browse and switch repositories or PRs directly inside the viewer's 
 | `--pr <number\|url>` | Load a GitHub PR through `gh` |
 | `--base <ref>` / `--head <ref>` | Compare a specific Git ref range |
 | `--staged` | Review staged changes only |
-| `--demo` | Launch with the built-in sample PR |
 | `--ai <auto\|agy\|claude\|gemini\|codex\|none>` | Choose the local AI CLI, or `none` for rule-based grouping |
 | `--no-cache` | Bypass cached analysis for this run |
 | `--port <number>` | Local web server port (default: `4173`) |
@@ -129,14 +137,14 @@ With caching enabled, explicitly re-analyzing replaces the previous result for t
 
 ## Development
 
-Run the demo server and Vite dev server in separate terminals:
+Run the local viewer server and Vite dev server in separate terminals:
 
 ```sh
 npm run dev:cli
 npm run dev:web
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api` requests to the demo server at `127.0.0.1:4174`.
+Open `http://localhost:5173`. Vite proxies `/api` requests to the local server at `127.0.0.1:4174`.
 
 ```sh
 npm test

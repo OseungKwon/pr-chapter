@@ -1,7 +1,17 @@
 import type { AiBlockProgress } from '../shared/types.js';
 
-// Observe complete objects in the root groups array. Final response validation stays independent.
-export function trackAiBlocks(expectedIds: ReadonlySet<string>) {
+export interface TrackAiBlocksOptions {
+  /** Optional map from filePath to short hunk IDs belonging to that file (for `fileMap` responses). */
+  fileToIds?: ReadonlyMap<string, readonly string[]>;
+}
+
+// Observe complete entries in root `groups`, `fileMap`, or `hunkOverrides`.
+// Final response validation stays independent.
+export function trackAiBlocks(
+  expectedIds: ReadonlySet<string>,
+  options: TrackAiBlocksOptions = {},
+) {
+  const { fileToIds } = options;
   const seenIds = new Set<string>();
   const containers: string[] = [];
   let started = false;
@@ -9,10 +19,15 @@ export function trackAiBlocks(expectedIds: ReadonlySet<string>) {
   let inString = false;
   let escaped = false;
   let keyText: string | undefined;
-  let rootKey: string | undefined;
+  let rootSection: 'groups' | 'fileMap' | 'hunkOverrides' | undefined;
+  let pendingRootKey: 'groups' | 'fileMap' | 'hunkOverrides' | undefined;
   let previousToken = '';
-  let inGroups = false;
   let groupText: string | undefined;
+
+  // State for reading flat `"key": "value"` pairs inside root `fileMap` or `hunkOverrides`.
+  let mapKeyText: string | undefined;
+  let mapCurrentKey: string | undefined;
+  let mapValText: string | undefined;
 
   function countGroup(text: string) {
     try {
@@ -28,6 +43,30 @@ export function trackAiBlocks(expectedIds: ReadonlySet<string>) {
     }
   }
 
+  function decodeJsonString(raw: string): string | undefined {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return typeof parsed === 'string' ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function countMapEntry(section: 'fileMap' | 'hunkOverrides', rawKey: string, rawVal: string) {
+    const key = decodeJsonString(rawKey);
+    const val = decodeJsonString(rawVal);
+    if (!key || !val) return;
+    if (section === 'hunkOverrides') {
+      if (expectedIds.has(key)) seenIds.add(key);
+      return;
+    }
+    const ids = fileToIds?.get(key);
+    if (!ids) return;
+    for (const id of ids) {
+      if (expectedIds.has(id)) seenIds.add(id);
+    }
+  }
+
   return (chunk: string): AiBlockProgress | undefined => {
     const previousCount = seenIds.size;
     for (const char of chunk) {
@@ -40,6 +79,8 @@ export function trackAiBlocks(expectedIds: ReadonlySet<string>) {
       if (groupText !== undefined) groupText += char;
       if (inString) {
         if (keyText !== undefined) keyText += char;
+        if (mapKeyText !== undefined) mapKeyText += char;
+        if (mapValText !== undefined) mapValText += char;
         if (escaped) {
           escaped = false;
         } else if (char === '\\') {
@@ -48,8 +89,23 @@ export function trackAiBlocks(expectedIds: ReadonlySet<string>) {
           inString = false;
           previousToken = '"';
           if (keyText !== undefined) {
-            rootKey = keyText === '"groups"' ? 'groups' : undefined;
+            if (keyText === '"groups"') pendingRootKey = 'groups';
+            else if (keyText === '"fileMap"') pendingRootKey = 'fileMap';
+            else if (keyText === '"hunkOverrides"') pendingRootKey = 'hunkOverrides';
+            else pendingRootKey = undefined;
             keyText = undefined;
+          } else if (mapKeyText !== undefined) {
+            mapCurrentKey = mapKeyText;
+            mapKeyText = undefined;
+          } else if (mapValText !== undefined) {
+            if (
+              (rootSection === 'fileMap' || rootSection === 'hunkOverrides') &&
+              mapCurrentKey !== undefined
+            ) {
+              countMapEntry(rootSection, mapCurrentKey, mapValText);
+            }
+            mapCurrentKey = undefined;
+            mapValText = undefined;
           }
         }
         continue;
@@ -59,12 +115,26 @@ export function trackAiBlocks(expectedIds: ReadonlySet<string>) {
         inString = true;
         if (containers.length === 1 && (previousToken === '{' || previousToken === ',')) {
           keyText = '"';
+        } else if (
+          (rootSection === 'fileMap' || rootSection === 'hunkOverrides') &&
+          containers.length === 2
+        ) {
+          if (previousToken === '{' || previousToken === ',') {
+            mapKeyText = '"';
+          } else if (previousToken === ':' && mapCurrentKey !== undefined) {
+            mapValText = '"';
+          }
         }
       } else if (char === '{' || char === '[') {
-        if (char === '[' && containers.length === 1 && rootKey === 'groups' && previousToken === ':') {
-          inGroups = true;
-          rootKey = undefined;
-        } else if (char === '{' && inGroups && containers.length === 2) {
+        if (containers.length === 1 && previousToken === ':') {
+          if (char === '[' && pendingRootKey === 'groups') {
+            rootSection = 'groups';
+            pendingRootKey = undefined;
+          } else if (char === '{' && (pendingRootKey === 'fileMap' || pendingRootKey === 'hunkOverrides')) {
+            rootSection = pendingRootKey;
+            pendingRootKey = undefined;
+          }
+        } else if (char === '{' && rootSection === 'groups' && containers.length === 2) {
           groupText = '{';
         }
         containers.push(char);
@@ -78,7 +148,12 @@ export function trackAiBlocks(expectedIds: ReadonlySet<string>) {
           countGroup(groupText);
           groupText = undefined;
         }
-        if (containers.length === 1) inGroups = false;
+        if (containers.length === 1) {
+          rootSection = undefined;
+          mapCurrentKey = undefined;
+          mapKeyText = undefined;
+          mapValText = undefined;
+        }
         if (containers.length === 0) finished = true;
       }
       if (char.trim()) previousToken = char;

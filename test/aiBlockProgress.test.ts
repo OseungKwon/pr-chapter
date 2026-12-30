@@ -28,3 +28,17 @@ test('a buffered response does not emit a streaming progress update', () => {
   assert.equal(track('{"groups":[{"logicHunkIds":["hunk-1"],"testHunkIds":[]}]}'), undefined);
   assert.equal(track('{"groups":[{"logicHunkIds":["hunk-1"]}'), undefined);
 });
+
+test('counts fileMap and hunkOverrides entries across stdout chunks', () => {
+  const fileToIds = new Map<string, string[]>([
+    ['src/a.ts', ['h1', 'h2']],
+    ['src/b.ts', ['h3']],
+  ]);
+  const track = trackAiBlocks(new Set(['h1', 'h2', 'h3', 'h4']), { fileToIds });
+  assert.equal(track('{"groups":[{"id":"g1","title":"T","summary":"S"}],"fileMap":{'), undefined);
+  assert.deepEqual(track('"src/a.ts":"g1",'), { received: 2, total: 4 });
+  assert.equal(track('"src/unknown.ts":"g1",'), undefined);
+  assert.deepEqual(track('"src/b.ts":"g1"},"hunkOverrides":{'), { received: 3, total: 4 });
+  assert.deepEqual(track('"h4":"g1"}'), { received: 4, total: 4 });
+  assert.equal(track(',"symbolNotes":{}}'), undefined);
+});

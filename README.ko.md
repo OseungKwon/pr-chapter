@@ -6,14 +6,14 @@ GitHub PR과 로컬 Git 변경 내역을 브라우저에서 리뷰하는 도구�
 
 ## 데모 영상
 
-[![pr-chapter 워크스루 — HomeWorkspace에서 PR #1 리뷰 및 제출 드로어까지](docs/walkthrough-preview.png)](docs/pr-chapter-walkthrough-en.mp4)
+![pr-chapter 워크스루 — HomeWorkspace에서 PR #2 리뷰 및 제출 드로어까지](docs/walkthrough-hero.webp)
 
-[워크스루 영상 보기 (MP4, 약 59초, 영어 UI)](docs/pr-chapter-walkthrough-en.mp4)
+https://github.com/user-attachments/assets/17dee99f-e24e-4d03-b7d3-5f8c29f6aea7
 
-이 저장소의 실제 PR(`OseungKwon/pr-chapter` PR #1, 61개 파일 / 217개 hunk)을 직접 조작해 녹화한 영상입니다.
-- **HomeWorkspace**에서 저장소와 열린 PR 탐색 (`Repositories`, `My PRs`, `Review requests`, `All open PRs`, `Local Git diff`)
-- **By feature (6)** vs **By file (61)** 전환 및 **217/217 hunks · mapped 100%** 매핑률 확인
-- 계층 필터(`Core logic`, `Call sites`, `All`), 주변 코드 컨텍스트 확장, 분리된 **Noise**와 접힌 **Tests** 확인
+이 저장소의 실제 열린 PR(`OseungKwon/pr-chapter` PR #2, 34개 파일 / 89개 hunk, `+2153 -1177`)을 직접 조작해 녹화한 영상입니다.
+- **HomeWorkspace**에서 저장소와 열린 PR 탐색 (`Repositories`, `Review requests`, `My PRs`, `All open PRs`, `Open` / `Merged` / `Closed` 필터, `Hide drafts`)
+- **By feature (5)** vs **By file (34)** 전환 및 **89/89 hunks · mapped 100%** 매핑률 확인
+- 계층 필터(`Core logic`, `Types`, `Call sites`, `All`), 주변 코드 컨텍스트 확장, 분리된 **Noise**와 접힌 **Tests** 확인
 - **Unified / Split** 보기 모드와 테마 전환(**One Dark**, **GitHub Dimmed**, **GitHub Dark**, **GitHub Light**, **One Light**)
 - 인라인 코멘트 초안 작성 및 **Submit review** 드로어 미리보기
 
@@ -26,20 +26,29 @@ GitHub PR과 로컬 Git 변경 내역을 브라우저에서 리뷰하는 도구�
 
 ## 설치 및 빠른 시작
 
-Node.js 22 이상, npm, Git이 필요합니다. 아래 명령은 POSIX 셸 기준입니다.
+Node.js 26 이상, npm, Git이 필요합니다. 아래 명령은 POSIX 셸 기준입니다.
 
 ```sh
 git clone https://github.com/OseungKwon/pr-chapter.git
 cd pr-chapter
 npm ci
 npm run build
-npm run start:demo
+npm start
 ```
 
-`http://127.0.0.1:4173`에서 샘플 PR이 열려 저장소나 AI CLI를 연결하기 전에 바로 둘러볼 수 있습니다. 포트를 바꾸고 브라우저를 직접 열려면 아래처럼 실행합니다.
+`http://127.0.0.1:4173`에서 뷰어가 열립니다. 현재 저장소에 변경 내역이 있으면 바로 분석해 열고, 없으면 홈 화면에서 저장소나 PR을 고를 수 있습니다. 어느 저장소에서나 바로 실행하려면 전역으로 링크해 사용하세요.
 
 ```sh
-npm run start:demo -- --port 4180 --no-open
+npm link
+cd /path/to/your/repo
+pr-chapter                 # 로컬 변경 내역 또는 홈 화면 열기
+pr-chapter --pr 42         # 특정 GitHub PR 열기
+```
+
+포트를 바꾸고 브라우저를 직접 열려면 아래처럼 실행합니다.
+
+```sh
+npm start -- --port 4180 --no-open
 ```
 
 ## 사용법
@@ -75,7 +84,6 @@ node "$viewer" --pr https://github.com/owner/repo/pull/42
 | `--pr <번호\|URL>` | `gh` CLI로 GitHub PR 불러오기 |
 | `--base <ref>` / `--head <ref>` | 특정 Git 범위 비교 |
 | `--staged` | 스테이징된 변경 내역만 리뷰 |
-| `--demo` | 내장 샘플 PR로 바로 열기 |
 | `--ai <auto\|agy\|claude\|gemini\|codex\|none>` | 사용할 로컬 AI CLI 선택 (`none`은 규칙 기반 분류) |
 | `--no-cache` | 기존 분석 캐시를 무시하고 새로 분석 |
 | `--port <번호>` | 로컬 웹 서버 포트 (기본값: `4173`) |
@@ -136,7 +144,7 @@ npm run dev:cli
 npm run dev:web
 ```
 
-`http://localhost:5173`을 열면 Vite가 `/api` 요청을 `127.0.0.1:4174` 데모 서버로 전달합니다.
+`http://localhost:5173`을 열면 Vite가 `/api` 요청을 `127.0.0.1:4174` 로컬 서버로 전달합니다.
 
 ```sh
 npm test
