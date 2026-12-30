@@ -104,6 +104,37 @@ export async function readCachedSessionByPrUrl(
   return newest ? { ...newest.session, cached: true } : null;
 }
 
+export async function readLatestCachedSessionForPr(
+  cwd: string,
+  prUrl: string,
+  engineKey: string,
+  ttlDays: CacheTtlDays = DEFAULT_CACHE_TTL_DAYS,
+): Promise<ReviewSession | null> {
+  const prId = computePrCacheId(prUrl);
+  if (!prId) return null;
+  const dirPath = getRepoCacheDir(cwd);
+  if (await hasMergeMarker(dirPath, prId)) return null;
+  const cutoff = Date.now() - ttlDays * DAY_MS;
+  const safeEngine = engineKey.replace(/[^a-z0-9_-]/gi, '');
+  const prefix = `pr-${prId}-`;
+  const suffix = `-${safeEngine}.json`;
+  const files = await fs.readdir(dirPath).catch(() => []);
+
+  let newest: { mtime: number; session: ReviewSession } | null = null;
+  for (const file of files) {
+    if (!file.startsWith(prefix) || !file.endsWith(suffix) || !isAnalysisFile(file)) continue;
+    const fullPath = path.join(dirPath, file);
+    const mtime = await readCacheMtime(fullPath);
+    if (mtime === undefined || mtime <= cutoff) continue;
+    const envelope = await readFreshCacheEnvelope(fullPath, cutoff);
+    if (!envelope) continue;
+    if (!newest || mtime > newest.mtime) {
+      newest = { mtime, session: envelope.session };
+    }
+  }
+  return newest ? { ...newest.session, cached: true } : null;
+}
+
 function getPrCacheId(meta: PrSourceMeta): string | undefined {
   if (meta.kind !== 'github-pr') return undefined;
   return computePrCacheId(meta.prUrl);

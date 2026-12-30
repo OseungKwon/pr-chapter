@@ -9,7 +9,7 @@ import {
   writeCachedSession,
   writeSeenSnapshot,
 } from '../src/cli/cacheStore.js';
-import { createDemoSession } from '../src/cli/demoData.js';
+import { createDemoSession } from './fixtures/sampleSession.js';
 import { startViewerServer } from '../src/cli/server.js';
 
 test('analysis cache expires on read and is cleaned at startup and after changing retention', async (t) => {

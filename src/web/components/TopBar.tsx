@@ -71,13 +71,11 @@ export function TopBar() {
     };
   }, [displayMenuOpen]);
 
-  const cleanRepoName = session.meta.repoName.replace(/\s*\(demo\)\s*$/i, '');
+  const cleanRepoName = session.meta.repoName;
   const currentRefLabel =
     session.meta.kind === 'github-pr' && session.meta.prNumber
       ? `#${session.meta.prNumber}`
-      : session.meta.kind === 'demo'
-        ? t('샘플')
-        : t('로컬');
+      : t('로컬');
   const branchHint =
     session.meta.baseRef && session.meta.headRef
       ? `${session.meta.headRef} → ${session.meta.baseRef}`

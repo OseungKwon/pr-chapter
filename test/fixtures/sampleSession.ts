@@ -1,9 +1,9 @@
-import type { DiffHunk, FeatureGroup, ReviewSession } from '../shared/types.js';
-import { parseUnifiedDiff } from './diffParser.js';
-import { detectAvailableCliEngines, enforceCompleteMapping } from './aiGrouper.js';
-import { computeDiffHash } from './cacheStore.js';
-import { buildSymbolGraph } from './symbolGraph.js';
-import { attachRiskSignals } from './riskSignals.js';
+import type { DiffHunk, FeatureGroup, ReviewSession } from '../../src/shared/types.js';
+import { parseUnifiedDiff } from '../../src/cli/diffParser.js';
+import { detectAvailableCliEngines, enforceCompleteMapping } from '../../src/cli/aiGrouper.js';
+import { computeDiffHash } from '../../src/cli/cacheStore.js';
+import { buildSymbolGraph } from '../../src/cli/symbolGraph.js';
+import { attachRiskSignals } from '../../src/cli/riskSignals.js';
 
 const DEMO_UNIFIED_DIFF = `diff --git a/src/billing/webhook.types.ts b/src/billing/webhook.types.ts
 --- a/src/billing/webhook.types.ts
@@ -304,11 +304,11 @@ export async function createDemoSession(): Promise<ReviewSession> {
     headSha: 'demo-head-sha',
     repoRoot: process.cwd(),
     generatedAt: new Date().toISOString(),
-    engine: 'demo',
-    engineLabel: '합성 데모 PR (샘플)',
+    engine: 'heuristic',
+    engineLabel: '휴리스틱 (파일·심볼 기반)',
     availableCliEngines,
     meta: {
-      kind: 'demo',
+      kind: 'git-diff',
       title: '결제 웹훅 멱등성 키 검증 및 지수 백오프 재시도 추가',
       subtitle: 'main ← feat/webhook-idempotency',
       body: [

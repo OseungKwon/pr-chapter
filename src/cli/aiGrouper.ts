@@ -35,9 +35,15 @@ import {
   computeDiffHash,
   computeHunkFingerprint,
   readCachedSession,
+  readLatestCachedSessionForPr,
   readSeenSnapshot,
   writeCachedSession,
 } from './cacheStore.js';
+import {
+  buildIncrementalPrompt,
+  mergeIncrementalGroups,
+  planIncrementalGrouping,
+} from './incrementalGrouper.js';
 import { buildSymbolGraph } from './symbolGraph.js';
 import { attachExternalCallers } from './blastRadius.js';
 import { attachRiskSignals } from './riskSignals.js';
@@ -716,63 +722,120 @@ export async function buildReviewSession(params: {
 
   if (targetCli && nonNoiseHunks.length > 0) {
     try {
-      const { prompt, shortIdToReal } = buildPrompt(
-        nonNoiseHunks,
-        meta,
-        symbolGraph.edges,
-        symbolGraph.hunkSymbols,
-        language,
-      );
-      const fileToIds = new Map<string, string[]>();
-      const realToShortId = new Map<string, string>();
-      for (const [shortId, realId] of shortIdToReal.entries()) {
-        realToShortId.set(realId, shortId);
-      }
-      for (const h of nonNoiseHunks) {
-        const shortId = realToShortId.get(h.id);
-        if (!shortId) continue;
-        const list = fileToIds.get(h.filePath);
-        if (list) list.push(shortId);
-        else fileToIds.set(h.filePath, [shortId]);
-      }
-      onProgress?.({
-        stage: 'ai',
-        label: '{0} CLI 실행 중',
-        labelValues: [targetCli],
-        detail: aiTimeoutSeconds === null ? '{0}개 핵심 hunk' : '{0}개 핵심 hunk · 최대 {1}초',
-        detailValues: aiTimeoutSeconds === null
-          ? [nonNoiseHunks.length]
-          : [nonNoiseHunks.length, aiTimeoutSeconds],
-        receivedBytes: 0,
-      });
-      const raw = await runCliSubprocess(targetCli, prompt, cwd, {
-        model,
-        reasoningEffort,
-        aiTimeoutSeconds,
-        expectedIds: new Set(shortIdToReal.keys()),
-        fileToIds,
-        onProgress,
-        signal,
-      });
-      onProgress?.({
-        stage: 'validate',
-        label: '응답 검증 및 누락 hunk 매핑 중',
-      });
-      const extracted = extractJsonResponse(raw);
-      if (extracted?.groups) {
-        chosenEngine = targetCli;
-        groups = decodeAiGroups(extracted, nonNoiseHunks, shortIdToReal, language);
-        if (extracted.symbolNotes && typeof extracted.symbolNotes === 'object') {
-          const cleaned: Record<string, string> = {};
-          for (const [k, v] of Object.entries(extracted.symbolNotes)) {
-            if (typeof v === 'string' && v.trim()) {
-              cleaned[k.trim()] = v.trim();
+      const incrementalPlan =
+        !noCache && !refreshCache && meta.kind === 'github-pr' && meta.prUrl
+          ? await readLatestCachedSessionForPr(cwd, meta.prUrl, cacheEngineKey, cacheTtlDays)
+              .then((prev) => (prev ? planIncrementalGrouping(prev, nonNoiseHunks) : null))
+          : null;
+
+      if (incrementalPlan) {
+        const { prompt, shortIdToReal } = buildIncrementalPrompt(
+          incrementalPlan,
+          meta,
+          language,
+        );
+        onProgress?.({
+          stage: 'ai',
+          label: '{0} CLI 증분 분석 중',
+          labelValues: [targetCli],
+          detail: '변경 hunk {0}개만 분석 (기존 그룹 재사용)',
+          detailValues: [incrementalPlan.changedHunks.length],
+          receivedBytes: 0,
+        });
+        const raw = await runCliSubprocess(targetCli, prompt, cwd, {
+          model,
+          reasoningEffort,
+          aiTimeoutSeconds,
+          expectedIds: new Set(shortIdToReal.keys()),
+          onProgress,
+          signal,
+        });
+        onProgress?.({
+          stage: 'validate',
+          label: '응답 검증 및 누락 hunk 매핑 중',
+        });
+        const extracted = extractJsonResponse(raw);
+        if (extracted?.groups) {
+          chosenEngine = targetCli;
+          groups = mergeIncrementalGroups(
+            incrementalPlan,
+            extracted.groups,
+            shortIdToReal,
+            language,
+          );
+          const mergedNotes: Record<string, string> = {
+            ...(incrementalPlan.prevSession.symbolNotes ?? {}),
+          };
+          if (extracted.symbolNotes && typeof extracted.symbolNotes === 'object') {
+            for (const [k, v] of Object.entries(extracted.symbolNotes)) {
+              if (typeof v === 'string' && v.trim()) {
+                mergedNotes[k.trim()] = v.trim();
+              }
             }
           }
-          if (Object.keys(cleaned).length > 0) symbolNotes = cleaned;
+          if (Object.keys(mergedNotes).length > 0) symbolNotes = mergedNotes;
         }
-      } else {
-        aiFallbackReason = `${targetCli} 응답 JSON 파싱 실패`;
+      }
+
+      if (groups.length === 0) {
+        const { prompt, shortIdToReal } = buildPrompt(
+          nonNoiseHunks,
+          meta,
+          symbolGraph.edges,
+          symbolGraph.hunkSymbols,
+          language,
+        );
+        const fileToIds = new Map<string, string[]>();
+        const realToShortId = new Map<string, string>();
+        for (const [shortId, realId] of shortIdToReal.entries()) {
+          realToShortId.set(realId, shortId);
+        }
+        for (const h of nonNoiseHunks) {
+          const shortId = realToShortId.get(h.id);
+          if (!shortId) continue;
+          const list = fileToIds.get(h.filePath);
+          if (list) list.push(shortId);
+          else fileToIds.set(h.filePath, [shortId]);
+        }
+        onProgress?.({
+          stage: 'ai',
+          label: '{0} CLI 실행 중',
+          labelValues: [targetCli],
+          detail: aiTimeoutSeconds === null ? '{0}개 핵심 hunk' : '{0}개 핵심 hunk · 최대 {1}초',
+          detailValues: aiTimeoutSeconds === null
+            ? [nonNoiseHunks.length]
+            : [nonNoiseHunks.length, aiTimeoutSeconds],
+          receivedBytes: 0,
+        });
+        const raw = await runCliSubprocess(targetCli, prompt, cwd, {
+          model,
+          reasoningEffort,
+          aiTimeoutSeconds,
+          expectedIds: new Set(shortIdToReal.keys()),
+          fileToIds,
+          onProgress,
+          signal,
+        });
+        onProgress?.({
+          stage: 'validate',
+          label: '응답 검증 및 누락 hunk 매핑 중',
+        });
+        const extracted = extractJsonResponse(raw);
+        if (extracted?.groups) {
+          chosenEngine = targetCli;
+          groups = decodeAiGroups(extracted, nonNoiseHunks, shortIdToReal, language);
+          if (extracted.symbolNotes && typeof extracted.symbolNotes === 'object') {
+            const cleaned: Record<string, string> = {};
+            for (const [k, v] of Object.entries(extracted.symbolNotes)) {
+              if (typeof v === 'string' && v.trim()) {
+                cleaned[k.trim()] = v.trim();
+              }
+            }
+            if (Object.keys(cleaned).length > 0) symbolNotes = cleaned;
+          }
+        } else {
+          aiFallbackReason = `${targetCli} 응답 JSON 파싱 실패`;
+        }
       }
     } catch (err) {
       signal?.throwIfAborted();

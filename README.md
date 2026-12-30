@@ -24,6 +24,22 @@ Recorded against a real open PR on this repository (`OseungKwon/pr-chapter` PR #
 - **Hunk-level separation for shared files:** Mixed files such as `types.ts`, `server.ts`, or `App.tsx` can be split across different feature groups instead of being trapped inside a single file entry.
 - **Local-first workflow:** Runs on `127.0.0.1` using Git, `gh`, and any already installed AI CLI (`agy`, `claude`, `codex`, `gemini`), or offline rule-based classification (`--ai none`).
 
+## End-to-End Without Leaving the Viewer
+
+You can browse, review, and merge GitHub PRs locally without opening GitHub in another tab:
+
+- **PR overview & metadata:** Read the PR description, check CI status, and update reviewers, assignees, or labels from the overview screen.
+- **Threads & inline comments:** Inspect existing review threads, reply or resolve them, and draft multi-line inline comments (drag or `Shift+click`) with Markdown editing and preview.
+- **Submit & merge:** Submit **Comment**, **Approve**, or **Request changes** reviews, then merge directly (`Squash` with custom commit message, `Merge`, or `Rebase`, plus optional branch deletion).
+
+### Reading & Productivity Extras
+
+- **Symbol hover notes:** Hover over a changed function or symbol to see its short description right beside the diff (automatically falls back to a floating tooltip on narrow screens).
+- **Blast radius & risk signals:** Surface external callers outside the PR and rule-based signals (missing tests, public signature changes, error handling, DB/schema changes, auth/security paths, external I/O/retry logic).
+- **Delta re-review mode:** Save a review baseline and filter down to only hunks changed since your last check.
+- **Context & editor jump:** Expand surrounding code 20 lines at a time above or below any hunk, or jump straight to the file in VS Code.
+- **Fast navigation & display:** `Cmd+K` command palette, **Unified / Split** layouts, 5 themes (**One Dark**, **GitHub Dimmed**, **GitHub Dark**, **GitHub Light**, **One Light**), and live SSE analysis progress.
+
 ## Installation & Quick Start
 
 Requires Node.js 26 or later, npm, and Git. The commands below use a POSIX shell.
@@ -133,7 +149,18 @@ The web server listens only on `127.0.0.1`. When AI analysis is enabled, pr-chap
 - **AI & cache defaults:** `~/.config/pr-chapter/settings.json`
 - **Comment drafts & display preferences:** browser `localStorage`
 
-With caching enabled, explicitly re-analyzing replaces the previous result for the same PR or local diff, engine, and language. Cached analyses expire after **7 days** by default (configurable in **Settings → Analysis cache retention**: 1, 7, 14, or 30 days). Expired entries are pruned on access, at server startup, when settings are saved, and hourly while running. Up to **50** analysis files are kept per local repository, and a PR's cache files are removed once GitHub reports it as merged.
+With caching enabled, explicitly re-analyzing replaces the previous result for the same PR or local diff, engine, and language. When a PR gets a small follow-up commit (up to **25** changed/new hunks and **≤ 35%** of non-noise hunks), **incremental reanalysis** reuses the existing chapter assignments and sends only the existing group summaries plus the new hunks to the AI CLI—preserving chapter order and titles while cutting prompt size and wait time. Larger changes or explicit full refreshes fall back to full analysis.
+
+In a benchmark against this repository's real PR #3 (`codex` CLI, 42 existing hunks + 3 new hunks):
+
+| Metric | Full analysis | Incremental | Change |
+| --- | --- | --- | --- |
+| Input prompt | 182.7 KB | 2.3 KB | **-99%** |
+| Output response | 5.9 KB | 0.9 KB | **-84%** |
+| Elapsed time | 37.6 s | 10.4 s | **3.6× faster (-72%)** |
+| New hunk placement | 3/3 accurate | 3/3 accurate | Same |
+
+Cached analyses expire after **7 days** by default (configurable in **Settings → Analysis cache retention**: 1, 7, 14, or 30 days). Expired entries are pruned on access, at server startup, when settings are saved, and hourly while running. Up to **50** analysis files are kept per local repository, and a PR's cache files are removed once GitHub reports it as merged.
 
 ## Development
 

@@ -16,7 +16,6 @@ import type {
   ReviewSession,
   SubmitReviewRequest,
 } from '../shared/types.js';
-import { createDemoSession } from './demoData.js';
 import { describeGithubCliError, execGh } from './githubCli.js';
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
@@ -805,11 +804,6 @@ export async function startViewerServer(
         onProgress,
         signal,
       };
-
-      if (source === 'demo') {
-        onProgress?.({ stage: 'fetch', label: '샘플 PR 불러오는 중' });
-        return createDemoSession();
-      }
 
       if (source === 'pr') {
         const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';

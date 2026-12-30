@@ -2,9 +2,10 @@
 import { execFile } from 'node:child_process';
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
-import { buildReviewSession } from './aiGrouper.js';
-import { createDemoSession } from './demoData.js';
+import { buildReviewSession, detectAvailableCliEngines } from './aiGrouper.js';
+import type { ReviewSession } from '../shared/types.js';
 import { readSettings, startViewerServer } from './server.js';
+import path from 'node:path';
 
 interface CliArgs {
   pr?: string;
@@ -13,7 +14,6 @@ interface CliArgs {
   staged: boolean;
   noCache: boolean;
   ai: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
-  demo: boolean;
   port: number;
   open: boolean;
   help: boolean;
@@ -24,7 +24,6 @@ function parseArgs(argv: string[]): CliArgs {
     staged: false,
     noCache: false,
     ai: 'auto',
-    demo: false,
     port: 4173,
     open: true,
     help: false,
@@ -33,7 +32,6 @@ function parseArgs(argv: string[]): CliArgs {
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
     if (token === '--help' || token === '-h') args.help = true;
-    else if (token === '--demo') args.demo = true;
     else if (token === '--staged') args.staged = true;
     else if (token === '--no-cache') args.noCache = true;
     else if (token === '--no-open') args.open = false;
@@ -68,7 +66,6 @@ function printHelp(): void {
   pr-chapter --pr <번호|URL>          gh CLI로 GitHub PR 불러오기
   pr-chapter --base main --head HEAD 특정 브랜치 범위 비교
   pr-chapter --staged                스테이징된 변경 내역만 분석
-  pr-chapter --demo                  샘플 PR 데모 데이터로 바로 열기
 
 옵션:
   --ai <auto|agy|claude|gemini|codex|none>  기능 묶기/요약에 사용할 로컬 AI CLI (기본: auto)
@@ -92,6 +89,39 @@ function openBrowser(url: string): void {
   });
 }
 
+async function createEmptySession(cwd: string): Promise<ReviewSession> {
+  const availableCliEngines = await detectAvailableCliEngines();
+  const repoName = path.basename(cwd);
+  return {
+    id: `empty-${Date.now()}`,
+    diffHash: '',
+    cached: false,
+    repoRoot: cwd,
+    generatedAt: new Date().toISOString(),
+    engine: 'heuristic',
+    engineLabel: '휴리스틱 (파일·심볼 기반)',
+    availableCliEngines,
+    meta: {
+      kind: 'git-diff',
+      title: repoName,
+      subtitle: '로컬 변경 내역 없음',
+      repoName,
+    },
+    coverage: {
+      totalHunks: 0,
+      mappedHunks: 0,
+      logicHunks: 0,
+      testHunks: 0,
+      noiseHunks: 0,
+      totalAdditions: 0,
+      totalDeletions: 0,
+    },
+    groups: [],
+    hunks: {},
+    existingComments: [],
+  };
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -101,11 +131,9 @@ async function main(): Promise<void> {
 
   const cwd = process.cwd();
   const { aiTimeoutSeconds, cacheTtlDays } = await readSettings();
-  let session;
+  let session: ReviewSession;
 
-  if (args.demo) {
-    session = await createDemoSession();
-  } else if (args.pr) {
+  if (args.pr) {
     console.log(`GitHub PR (${args.pr}) 변경 내역을 불러오는 중...`);
     const loaded = await loadGithubPrDiff(args.pr, cwd);
     const hunks = parseUnifiedDiff(loaded.rawDiff);
@@ -128,8 +156,8 @@ async function main(): Promise<void> {
       });
       const hunks = parseUnifiedDiff(loaded.rawDiff);
       if (hunks.length === 0) {
-        console.log('현재 저장소에 diff가 없어 샘플 데모 PR로 엽니다. (실제 PR은 --pr <번호> 사용)');
-        session = await createDemoSession();
+        console.log('현재 저장소에 diff가 없어 홈 화면으로 엽니다.');
+        session = await createEmptySession(cwd);
       } else {
         session = await buildReviewSession({
           hunks,
@@ -143,8 +171,8 @@ async function main(): Promise<void> {
         });
       }
     } catch {
-      console.log('git 저장소가 아니어서 샘플 데모 PR로 엽니다. (실제 저장소에서 pr-chapter를 실행하세요)');
-      session = await createDemoSession();
+      console.log('git 저장소가 아니어서 홈 화면으로 엽니다.');
+      session = await createEmptySession(cwd);
     }
   }
 
