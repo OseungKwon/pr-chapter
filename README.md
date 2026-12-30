@@ -6,14 +6,14 @@ Review GitHub pull requests and local Git diffs in a browser. Instead of steppin
 
 ## Demo
 
-[![pr-chapter walkthrough — HomeWorkspace to PR #1 review and submit drawer](docs/walkthrough-preview.png)](docs/pr-chapter-walkthrough-en.mp4)
+![pr-chapter walkthrough — HomeWorkspace to PR #2 review and submit drawer](docs/walkthrough-hero.webp)
 
-[Watch the walkthrough video (MP4, ~59s, English UI)](docs/pr-chapter-walkthrough-en.mp4)
+[Watch the full walkthrough video (MP4, ~41s, English UI)](docs/pr-chapter-walkthrough-en.mp4)
 
-Recorded against a real PR on this repository (`OseungKwon/pr-chapter` PR #1, 61 files / 217 hunks):
-- Browse saved repositories and open PRs from **HomeWorkspace** (`Repositories`, `My PRs`, `Review requests`, `All open PRs`, `Local Git diff`)
-- Compare **By feature (6)** vs **By file (61)** with **217/217 hunks · mapped 100%**
-- Filter hunks by layer (`Core logic`, `Call sites`, `All`), expand surrounding code context, and inspect isolated **Noise** and collapsed **Tests**
+Recorded against a real open PR on this repository (`OseungKwon/pr-chapter` PR #2, 34 files / 89 hunks, `+2153 -1177`):
+- Browse saved repositories and open PRs from **HomeWorkspace** (`Repositories`, `Review requests`, `My PRs`, `All open PRs`, `Open` / `Merged` / `Closed` filters, `Hide drafts`)
+- Compare **By feature (5)** vs **By file (34)** with **89/89 hunks · mapped 100%**
+- Filter hunks by layer (`Core logic`, `Types`, `Call sites`, `All`), expand surrounding code context, and inspect isolated **Noise** and collapsed **Tests**
 - Switch between **Unified / Split** diff layouts and themes (**One Dark**, **GitHub Dimmed**, **GitHub Dark**, **GitHub Light**, **One Light**)
 - Draft inline comments and open **Submit review** with the attached comment preview
 

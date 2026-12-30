@@ -6,14 +6,14 @@ GitHub PR과 로컬 Git 변경 내역을 브라우저에서 리뷰하는 도구�
 
 ## 데모 영상
 
-[![pr-chapter 워크스루 — HomeWorkspace에서 PR #1 리뷰 및 제출 드로어까지](docs/walkthrough-preview.png)](docs/pr-chapter-walkthrough-en.mp4)
+![pr-chapter 워크스루 — HomeWorkspace에서 PR #2 리뷰 및 제출 드로어까지](docs/walkthrough-hero.webp)
 
-[워크스루 영상 보기 (MP4, 약 59초, 영어 UI)](docs/pr-chapter-walkthrough-en.mp4)
+[전체 워크스루 영상 보기 (MP4, 약 41초, 영어 UI)](docs/pr-chapter-walkthrough-en.mp4)
 
-이 저장소의 실제 PR(`OseungKwon/pr-chapter` PR #1, 61개 파일 / 217개 hunk)을 직접 조작해 녹화한 영상입니다.
-- **HomeWorkspace**에서 저장소와 열린 PR 탐색 (`Repositories`, `My PRs`, `Review requests`, `All open PRs`, `Local Git diff`)
-- **By feature (6)** vs **By file (61)** 전환 및 **217/217 hunks · mapped 100%** 매핑률 확인
-- 계층 필터(`Core logic`, `Call sites`, `All`), 주변 코드 컨텍스트 확장, 분리된 **Noise**와 접힌 **Tests** 확인
+이 저장소의 실제 열린 PR(`OseungKwon/pr-chapter` PR #2, 34개 파일 / 89개 hunk, `+2153 -1177`)을 직접 조작해 녹화한 영상입니다.
+- **HomeWorkspace**에서 저장소와 열린 PR 탐색 (`Repositories`, `Review requests`, `My PRs`, `All open PRs`, `Open` / `Merged` / `Closed` 필터, `Hide drafts`)
+- **By feature (5)** vs **By file (34)** 전환 및 **89/89 hunks · mapped 100%** 매핑률 확인
+- 계층 필터(`Core logic`, `Types`, `Call sites`, `All`), 주변 코드 컨텍스트 확장, 분리된 **Noise**와 접힌 **Tests** 확인
 - **Unified / Split** 보기 모드와 테마 전환(**One Dark**, **GitHub Dimmed**, **GitHub Dark**, **GitHub Light**, **One Light**)
 - 인라인 코멘트 초안 작성 및 **Submit review** 드로어 미리보기
 
