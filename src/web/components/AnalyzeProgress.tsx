@@ -14,17 +14,29 @@ import {
 import type { AiBlockProgress, AnalyzeStageId } from '../../shared/types';
 import { Button, cn } from './ui';
 
+const STAGE_ORDER: AnalyzeStageId[] = ['fetch', 'parse', 'cache', 'ai', 'validate'];
+
+const STAGE_PROGRESS_BASE: Record<AnalyzeStageId, number> = {
+  fetch: 0,
+  parse: 10,
+  cache: 20,
+  ai: 25,
+  validate: 92,
+};
+
+const AI_PROGRESS_SPAN = 65; // 25% -> 90% driven by real aiBlocks ratio
+
 const STAGES = {
   fetch: { label: '변경 내역', title: '변경 내역을 불러오고 있어요', icon: FileDiffIcon },
   parse: { label: '코드 연결', title: '바뀐 코드가 어디에 연결되는지 살펴봐요', icon: GitBranchIcon },
   cache: { label: '이전 분석', title: '같은 변경 내역을 분석한 적이 있는지 확인해요', icon: DatabaseIcon },
-  ai: { label: 'AI 분석', title: 'AI에 변경 내역을 보내고 응답을 기다려요', icon: CpuIcon },
+  ai: { label: 'AI 분석', title: '프롬프트를 전달하고 응답을 준비해요', icon: CpuIcon },
   validate: { label: '결과 정리', title: '변경 사항을 리뷰에 담고 있어요', icon: ChecklistIcon },
 } satisfies Record<AnalyzeStageId, { label: string; title: string; icon: typeof FileDiffIcon }>;
 
 const AI_WAITING_CUES = [
-  { title: '아직 첫 출력이 도착하지 않았어요', icon: HourglassIcon },
-  { title: 'AI 도구가 출력을 보내길 기다리고 있어요', icon: ClockIcon },
+  { title: '기능별 챕터와 요약을 구성하고 있어요', icon: HourglassIcon },
+  { title: '공유 파일의 블록 단위 배정을 정리하고 있어요', icon: ClockIcon },
 ];
 
 const AI_OUTPUT_CUES = [
@@ -33,7 +45,15 @@ const AI_OUTPUT_CUES = [
   { title: 'AI 분석 결과를 기다리고 있어요', icon: ClockIcon },
 ];
 
-const AI_CUE_INTERVAL_MS = 7000;
+const AI_CUE_INTERVAL_MS = 12000;
+
+function computeOverallPercent(stage: AnalyzeStageId, aiBlocks?: AiBlockProgress): number {
+  if (stage === 'ai' && aiBlocks && aiBlocks.total > 0) {
+    const ratio = Math.min(1, Math.max(0, aiBlocks.received / aiBlocks.total));
+    return Math.round(STAGE_PROGRESS_BASE.ai + AI_PROGRESS_SPAN * ratio);
+  }
+  return STAGE_PROGRESS_BASE[stage];
+}
 
 export interface AnalyzeProgressState {
   targetLabel: string;
@@ -97,6 +117,8 @@ export function AnalyzeProgress({
     stageDetail = undefined;
   }
   const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const overallPercent = computeOverallPercent(stage, aiBlocks);
+  const completedSet = new Set(completedStages);
   const outputSize = receivedBytes < 1024
     ? `${receivedBytes} B`
     : `${(receivedBytes / 1024).toFixed(1)} KB`;
@@ -135,47 +157,51 @@ export function AnalyzeProgress({
         </div>
       </div>
 
-      {stage === 'ai' && (
-        <div className="mt-3 grid gap-1.5 font-mono text-xs text-ink-muted">
-          {aiBlocks && (
-            <span>
-              {t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
-                Math.floor(100 * aiBlocks.received / aiBlocks.total))}
-            </span>
-          )}
-          <progress
-            aria-label={t('AI 배정 수신 블록')}
-            max={aiBlocks ? aiBlocks.total : undefined}
-            value={aiBlocks ? aiBlocks.received : undefined}
-            className="h-1 w-full appearance-none overflow-hidden rounded-full border-0 bg-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-accent [&::-moz-progress-bar]:transition-[width] [&::-moz-progress-bar]:duration-[220ms] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-accent [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-[220ms]"
-          />
+      <div className="mt-3 grid gap-1.5 font-mono text-xs text-ink-muted">
+        <div className="flex items-center justify-between gap-2">
+          <span>
+            {stage === 'ai' && aiBlocks
+              ? t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
+                Math.floor(100 * aiBlocks.received / aiBlocks.total))
+              : `${overallPercent}%`}
+          </span>
         </div>
-      )}
+        <progress
+          aria-label={t('분석 진행')}
+          max={100}
+          value={overallPercent}
+          className="h-1.5 w-full appearance-none overflow-hidden rounded-full border-0 bg-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-accent [&::-moz-progress-bar]:transition-[width] [&::-moz-progress-bar]:duration-[280ms] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-accent [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-[280ms]"
+        />
+      </div>
 
-      {completedStages.length > 0 && (
-        <ol
-          className="mt-3 flex list-none flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border-subtle pt-2.5"
-          aria-label={t('분석 진행 단계')}
-        >
-          {[...completedStages, stage].map((id, idx, arr) => {
-            const isLast = idx === arr.length - 1;
-            const current = id === stage;
-            return (
-              <li
-                key={id}
-                aria-current={current ? 'step' : undefined}
-                className={cn(
-                  'inline-flex items-center gap-3 text-xs',
-                  current ? 'font-semibold text-accent' : 'text-ink-muted',
-                  !isLast && 'after:h-[5px] after:w-[5px] after:rotate-[-45deg] after:border-b after:border-r after:border-current after:content-[""]',
-                )}
-              >
-                {t(STAGES[id].label)}
-              </li>
-            );
-          })}
-        </ol>
-      )}
+      <ol
+        className="mt-3 flex list-none flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border-subtle pt-2.5"
+        aria-label={t('분석 진행 단계')}
+      >
+        {STAGE_ORDER.map((id, idx, arr) => {
+          const isLast = idx === arr.length - 1;
+          const currentIdx = STAGE_ORDER.indexOf(stage);
+          const current = id === stage;
+          const done = !current && (completedSet.has(id) || idx < currentIdx);
+          return (
+            <li
+              key={id}
+              aria-current={current ? 'step' : undefined}
+              className={cn(
+                'inline-flex items-center gap-3 text-xs transition-colors',
+                current
+                  ? 'font-semibold text-accent'
+                  : done
+                    ? 'font-normal text-ink-body'
+                    : 'font-normal text-ink-faint opacity-60',
+                !isLast && 'after:h-[5px] after:w-[5px] after:rotate-[-45deg] after:border-b after:border-r after:border-current after:content-[""]',
+              )}
+            >
+              {t(STAGES[id].label)}
+            </li>
+          );
+        })}
+      </ol>
 
       {(receivedBytes > 0 || logs.length > 0) && (
         <details className="mt-2.5 text-xs text-ink-muted">
