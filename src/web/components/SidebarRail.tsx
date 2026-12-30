@@ -15,7 +15,7 @@ import { OVERVIEW_GROUP_ID } from './PrOverview';
 import type { FeatureGroup } from '../../shared/types';
 
 const RAIL_ITEM_CLASS =
-  'flex w-full cursor-pointer flex-col gap-[3px] rounded-md border-0 bg-transparent px-3 py-[9px] text-left text-inherit transition-colors duration-120 hover:bg-elevated';
+  'flex w-full cursor-pointer flex-col gap-[3px] rounded-md border border-transparent bg-transparent px-3 py-[9px] text-left text-inherit transition-colors duration-120';
 
 const RAIL_TAB_CLASS =
   'relative cursor-pointer border-0 bg-transparent py-[9px] text-sm font-medium text-ink-muted transition-colors duration-120 hover:text-ink-primary';
@@ -127,8 +127,8 @@ export function SidebarRail() {
         type="button"
         className={cn(
           RAIL_ITEM_CLASS,
-          isActive && 'bg-surface',
-          group.kind === 'noise' && !isActive && 'opacity-[0.78]',
+          isActive ? 'border-border-subtle bg-surface' : 'hover:bg-surface/55',
+          group.kind === 'noise' && !isActive && 'opacity-[0.78] hover:opacity-100',
         )}
         aria-current={isActive ? 'page' : undefined}
         onClick={() => {
@@ -266,10 +266,10 @@ export function SidebarRail() {
                 <button
                   type="button"
                   className={cn(
-                    'mt-3 grid w-full cursor-pointer gap-1 rounded-md border border-border-subtle px-2.5 py-2 text-left text-sm font-medium transition-colors duration-120 hover:border-border-strong hover:bg-hover hover:text-ink-primary',
+                    'mt-3 grid w-full cursor-pointer gap-1 rounded-md border px-2.5 py-2 text-left text-sm font-medium transition-colors duration-120',
                     isOverviewActive
                       ? 'border-border-strong bg-surface font-semibold text-ink-primary'
-                      : 'bg-transparent text-ink-body',
+                      : 'border-border-subtle bg-transparent text-ink-body hover:border-border-strong hover:bg-surface/55 hover:text-ink-primary',
                   )}
                   aria-label={t('PR 개요')}
                   aria-describedby={coverageId}
@@ -347,7 +347,9 @@ export function SidebarRail() {
                       type="button"
                       className={cn(
                         RAIL_ITEM_CLASS,
-                        activeGroupId === file.groupId && 'bg-surface',
+                        activeGroupId === file.groupId
+                          ? 'border-border-subtle bg-surface'
+                          : 'hover:bg-surface/55',
                       )}
                       onClick={() => {
                         onSelectGroup(file.groupId, file.firstHunkId);
