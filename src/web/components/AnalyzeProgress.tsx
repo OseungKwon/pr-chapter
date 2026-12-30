@@ -133,8 +133,7 @@ export function AnalyzeProgress({
     >
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 max-[480px]:grid-cols-[auto_minmax(0,1fr)]">
         <span
-          className="grid h-11 w-11 place-items-center rounded-md bg-accent-soft text-accent motion-safe:animate-[analyzing-mark-in_220ms_ease-out_both]"
-          key={title}
+          className="grid h-11 w-11 place-items-center rounded-md bg-accent-soft text-accent"
           aria-hidden="true"
         >
           <Icon size={22} />
@@ -145,7 +144,7 @@ export function AnalyzeProgress({
             {t(title)}
           </h2>
           <span className="sr-only" role="status">{t(announcement)}</span>
-          {stageDetail && <p className="mt-1 text-xs text-ink-muted">{stageDetail}</p>}
+          <p className="mt-1 min-h-4 truncate text-xs text-ink-muted">{stageDetail ?? ''}</p>
         </div>
         <div className="flex items-center gap-2 max-[480px]:col-start-2 max-[480px]:justify-between">
           <span className="whitespace-nowrap font-mono text-xs text-ink-muted">
