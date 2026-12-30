@@ -149,7 +149,18 @@ The web server listens only on `127.0.0.1`. When AI analysis is enabled, pr-chap
 - **AI & cache defaults:** `~/.config/pr-chapter/settings.json`
 - **Comment drafts & display preferences:** browser `localStorage`
 
-With caching enabled, explicitly re-analyzing replaces the previous result for the same PR or local diff, engine, and language. Cached analyses expire after **7 days** by default (configurable in **Settings → Analysis cache retention**: 1, 7, 14, or 30 days). Expired entries are pruned on access, at server startup, when settings are saved, and hourly while running. Up to **50** analysis files are kept per local repository, and a PR's cache files are removed once GitHub reports it as merged.
+With caching enabled, explicitly re-analyzing replaces the previous result for the same PR or local diff, engine, and language. When a PR gets a small follow-up commit (up to **25** changed/new hunks and **≤ 35%** of non-noise hunks), **incremental reanalysis** reuses the existing chapter assignments and sends only the existing group summaries plus the new hunks to the AI CLI—preserving chapter order and titles while cutting prompt size and wait time. Larger changes or explicit full refreshes fall back to full analysis.
+
+In a benchmark against this repository's real PR #3 (`codex` CLI, 42 existing hunks + 3 new hunks):
+
+| Metric | Full analysis | Incremental | Change |
+| --- | --- | --- | --- |
+| Input prompt | 182.7 KB | 2.3 KB | **-99%** |
+| Output response | 5.9 KB | 0.9 KB | **-84%** |
+| Elapsed time | 37.6 s | 10.4 s | **3.6× faster (-72%)** |
+| New hunk placement | 3/3 accurate | 3/3 accurate | Same |
+
+Cached analyses expire after **7 days** by default (configurable in **Settings → Analysis cache retention**: 1, 7, 14, or 30 days). Expired entries are pruned on access, at server startup, when settings are saved, and hourly while running. Up to **50** analysis files are kept per local repository, and a PR's cache files are removed once GitHub reports it as merged.
 
 ## Development
 
