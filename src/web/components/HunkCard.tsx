@@ -178,7 +178,7 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
     <article
       ref={cardRef}
       className={cn(
-        'group/card overflow-visible rounded-lg border border-border-subtle bg-elevated',
+        'group/card overflow-clip rounded-lg border border-border-subtle bg-elevated',
         dragSelection && 'selecting-lines select-none',
       )}
       id={hunk.id}

@@ -74,7 +74,7 @@ export function HunkHeader({
           'flex min-h-10 items-center justify-between gap-2 bg-surface px-4',
           collapsed
             ? 'rounded-lg'
-            : 'sticky top-[var(--topbar-height)] z-[15] rounded-t-lg border-b border-border-subtle',
+            : 'sticky top-[var(--topbar-height)] z-[15] border-b border-border-subtle',
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 font-mono text-sm">
