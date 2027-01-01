@@ -14,7 +14,7 @@ export function Skeleton({ className, ...props }: HTMLAttributes<HTMLSpanElement
 export function ReviewPageSkeleton() {
   return (
     <div
-      className="mx-auto flex max-w-reading flex-col gap-4 transition-opacity duration-150 motion-reduce:duration-[1ms]"
+      className="mx-auto flex w-full max-w-reading flex-col gap-4 transition-opacity duration-150 motion-reduce:duration-[1ms]"
       aria-hidden="true"
     >
       <div className="grid gap-3 p-4">

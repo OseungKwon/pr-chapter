@@ -165,7 +165,7 @@ export function AnalyzeProgress({
   return (
     <section
       className={cn(
-        'mx-auto max-w-reading rounded-lg border border-border-subtle bg-surface p-4',
+        'mx-auto w-full max-w-reading rounded-lg border border-border-subtle bg-surface p-4',
         mode === 'switch' ? 'mb-5' : 'sticky top-[calc(var(--topbar-height)+8px)] z-[5] mb-4',
       )}
       aria-label={t('분석 진행')}

@@ -344,60 +344,74 @@ export function App() {
   if (!review.activeGroup || !workspaceValue) {
     if (stream.analyzingState || stream.analyzeError || stream.cancelledTarget) {
       return (
-        <main className="mx-auto flex min-h-screen max-w-reading flex-col gap-4 bg-canvas px-8 pt-6 pb-16 max-[960px]:px-3">
-          {stream.analyzingState && (
-            <AnalyzeProgress
-              key={stream.analyzingState.startedAt}
-              progress={stream.analyzingState}
-              onCancel={stream.cancelAnalysis}
-            />
-          )}
-          {stream.analyzeError && (
-            <Callout variant="danger" className="flex items-center justify-between gap-3" role="alert">
-              <span>
-                {stream.analyzeError.target
-                  ? t('{0} 분석 실패. {1}', stream.analyzeError.target, t(stream.analyzeError.message))
-                  : t(stream.analyzeError.message)}
-              </span>
-              <div className="inline-flex shrink-0 items-center gap-3">
-                <button
-                  type="button"
-                  className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-accent hover:underline"
-                  onClick={stream.retryAnalysis}
-                >
-                  {t('재시도')}
-                </button>
-                <button
-                  type="button"
-                  className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline"
-                  onClick={() => {
-                    stream.setAnalyzeError(null);
-                    review.goHome();
-                  }}
-                >
-                  {t('홈으로')}
-                </button>
-              </div>
-            </Callout>
-          )}
-          {stream.cancelledTarget && !stream.analyzingState && (
-            <div className="flex items-center justify-between gap-3 text-sm text-ink-body">
-              <span role="status">{t('{0} 분석을 취소했어요.', stream.cancelledTarget)}</span>
-              <button
-                type="button"
-                className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline"
-                onClick={() => {
-                  stream.setCancelledTarget(null);
-                  review.goHome();
-                }}
-              >
-                {t('홈으로')}
-              </button>
+        <div className="grid min-h-screen grid-cols-[var(--rail-width)_minmax(0,1fr)] bg-canvas max-[960px]:grid-cols-1">
+          <aside className="border-r border-border-subtle bg-rail p-4 max-[960px]:hidden" aria-hidden="true">
+            <div className="flex flex-col gap-3">
+              <div className="h-3 w-3/4 rounded-full bg-border-strong/40" />
+              <div className="h-3 w-1/2 rounded-full bg-border-strong/40" />
+              <div className="h-3 w-2/3 rounded-full bg-border-strong/40" />
             </div>
-          )}
-          {stream.analyzingState && <ReviewPageSkeleton />}
-          {settingsDialog}
-        </main>
+          </aside>
+          <div className="flex min-h-screen min-w-0 flex-col bg-canvas">
+            <header className="h-[var(--topbar-height)] border-b border-border-subtle bg-rail" aria-hidden="true" />
+            <main className="flex-1 px-8 pt-6 pb-[72px] max-[960px]:px-3 max-[960px]:pt-4 max-[960px]:pb-12">
+              <div className="mx-auto flex w-full max-w-reading flex-col gap-4">
+                {stream.analyzingState && (
+                  <AnalyzeProgress
+                    key={stream.analyzingState.startedAt}
+                    progress={stream.analyzingState}
+                    onCancel={stream.cancelAnalysis}
+                  />
+                )}
+                {stream.analyzeError && (
+                  <Callout variant="danger" className="flex items-center justify-between gap-3" role="alert">
+                    <span>
+                      {stream.analyzeError.target
+                        ? t('{0} 분석 실패. {1}', stream.analyzeError.target, t(stream.analyzeError.message))
+                        : t(stream.analyzeError.message)}
+                    </span>
+                    <div className="inline-flex shrink-0 items-center gap-3">
+                      <button
+                        type="button"
+                        className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-accent hover:underline"
+                        onClick={stream.retryAnalysis}
+                      >
+                        {t('재시도')}
+                      </button>
+                      <button
+                        type="button"
+                        className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline"
+                        onClick={() => {
+                          stream.setAnalyzeError(null);
+                          review.goHome();
+                        }}
+                      >
+                        {t('홈으로')}
+                      </button>
+                    </div>
+                  </Callout>
+                )}
+                {stream.cancelledTarget && !stream.analyzingState && (
+                  <div className="flex items-center justify-between gap-3 text-sm text-ink-body">
+                    <span role="status">{t('{0} 분석을 취소했어요.', stream.cancelledTarget)}</span>
+                    <button
+                      type="button"
+                      className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline"
+                      onClick={() => {
+                        stream.setCancelledTarget(null);
+                        review.goHome();
+                      }}
+                    >
+                      {t('홈으로')}
+                    </button>
+                  </div>
+                )}
+                {stream.analyzingState && <ReviewPageSkeleton />}
+                {settingsDialog}
+              </div>
+            </main>
+          </div>
+        </div>
       );
     }
     return homeView;
