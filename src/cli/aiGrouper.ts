@@ -248,6 +248,7 @@ function runCliSubprocess(
       args = [
         'exec',
         '--ignore-user-config',
+        '--ignore-rules',
         '--ephemeral',
         '--no-subagents',
         '--skip-git-repo-check',
@@ -297,7 +298,16 @@ function runCliSubprocess(
             !line.includes('rmcp::transport') &&
             !line.includes('WARNING: proceeding, even though') &&
             !line.includes('is overriding the built-in skill') &&
-            !line.includes('Ripgrep is not available'),
+            !line.includes('Ripgrep is not available') &&
+            line !== '--------' &&
+            !line.startsWith('workdir:') &&
+            !line.startsWith('model:') &&
+            !line.startsWith('provider:') &&
+            !line.startsWith('approval:') &&
+            !line.startsWith('sandbox:') &&
+            !line.startsWith('reasoning effort:') &&
+            !line.startsWith('reasoning summaries:') &&
+            !line.startsWith('session id:'),
         )
         .join('\n');
     };
@@ -314,16 +324,26 @@ function runCliSubprocess(
       if (now - lastEmitAt < 180 && !snippet && !aiBlocks) return;
       if (!snippet && !aiBlocks && streamLabel === 'stderr') return;
       lastEmitAt = now;
-      onProgress({
-        stage: 'ai',
-        label: '{0} CLI 응답 수신 중',
-        labelValues: [engine],
-        detail: '{0} KB 수신',
-        detailValues: [(receivedBytes / 1024).toFixed(1)],
-        receivedBytes,
-        aiBlocks,
-        logChunk: snippet ? `[${streamLabel}] ${snippet}` : undefined,
-      });
+      if (receivedBytes > 0) {
+        onProgress({
+          stage: 'ai',
+          label: '{0} CLI 응답 수신 중',
+          labelValues: [engine],
+          detail: '{0} KB 수신',
+          detailValues: [(receivedBytes / 1024).toFixed(1)],
+          receivedBytes,
+          aiBlocks,
+          logChunk: snippet ? `[${streamLabel}] ${snippet}` : undefined,
+        });
+      } else {
+        onProgress({
+          stage: 'ai',
+          label: '{0} CLI 분석 중',
+          labelValues: [engine],
+          receivedBytes: 0,
+          logChunk: snippet ? `[${streamLabel}] ${snippet}` : undefined,
+        });
+      }
     };
 
     const timer = aiTimeoutSeconds === null

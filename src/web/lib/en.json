@@ -419,5 +419,6 @@
   "'{0}' 저장소를 목록에서 제거할까요?": "Remove '{0}' from the repository list?",
   "감지됨": "Detected",
   "직접 입력 (URL 스킴/템플릿)": "Custom (URL scheme or template)",
-  "에디터 URL 스킴 또는 템플릿": "Editor URL scheme or template"
+  "에디터 URL 스킴 또는 템플릿": "Editor URL scheme or template",
+  "{0} CLI 분석 중": "Analyzing with {0} CLI"
 }
