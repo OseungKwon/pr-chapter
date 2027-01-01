@@ -73,8 +73,16 @@ export function PrListRow({
               align="left"
               label={
                 item.stack.parentPrNumber
-                  ? `스택 PR (부모: #${item.stack.parentPrNumber}, ${item.stack.depth + 1}/${item.stack.chainLength})`
-                  : `스택 PR (자식: ${item.stack.childPrNumbers.map((n) => `#${n}`).join(', ')})`
+                  ? t(
+                      '스택 PR (부모: #{0}, {1}/{2})',
+                      item.stack.parentPrNumber,
+                      item.stack.depth + 1,
+                      item.stack.chainLength,
+                    )
+                  : t(
+                      '스택 PR (자식: {0})',
+                      item.stack.childPrNumbers.map((n) => `#${n}`).join(', '),
+                    )
               }
             >
               <span className="shrink-0 font-mono text-[11px] font-medium text-ink-faint tabular-nums">
@@ -97,10 +105,10 @@ export function PrListRow({
               {item.overlaps && item.overlaps.length > 0 && (
                 <Tooltip
                   align="right"
-                  label={`충돌 가능 PR\n${item.overlaps
+                  label={`${t('충돌 가능 PR')}\n${item.overlaps
                     .map(
                       (o) =>
-                        `#${o.otherPrNumber} (${o.overlappingFiles.slice(0, 3).join(', ')}${o.overlappingFiles.length > 3 ? ` 외 ${o.overlappingFiles.length - 3}개` : ''})`,
+                        `#${o.otherPrNumber} (${o.overlappingFiles.slice(0, 3).join(', ')}${o.overlappingFiles.length > 3 ? ` ${t('외 {0}개', o.overlappingFiles.length - 3)}` : ''})`,
                     )
                     .join('\n')}`}
                 >
@@ -145,7 +153,7 @@ export function PrListRow({
             {typeof item.reviewerCount === 'number' && item.reviewerCount > 0 && (
               <Tooltip
                 align="right"
-                label={`리뷰 승인 ${item.approvedCount ?? 0}/${item.reviewerCount}`}
+                label={t('리뷰 승인 {0}/{1}', item.approvedCount ?? 0, item.reviewerCount)}
               >
                 <span
                   className={cn(

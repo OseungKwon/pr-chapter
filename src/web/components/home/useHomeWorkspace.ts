@@ -98,26 +98,6 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
       try {
         const params = new URLSearchParams({ filter: 'all', state, cwd });
         if (forceRefresh) params.set('refresh', '1');
-        const overlapPromise =
-          state === 'open'
-            ? fetch(`/api/prs/overlaps?${new URLSearchParams(forceRefresh ? { cwd, refresh: '1' } : { cwd })}`)
-                .then(async (r) =>
-                  r.ok
-                    ? ((await r.json()) as { overlaps?: Record<string, PrListItem['overlaps']> }).overlaps
-                    : undefined,
-                )
-                .catch(() => undefined)
-            : Promise.resolve(undefined);
-
-        const mergedPromise =
-          state === 'open'
-            ? fetch(`/api/prs?${new URLSearchParams({ filter: 'all', state: 'merged', cwd })}`)
-                .then(async (r) =>
-                  r.ok ? (((await r.json()) as { prs?: PrListItem[] }).prs ?? []) : [],
-                )
-                .catch(() => [] as PrListItem[])
-            : Promise.resolve([] as PrListItem[]);
-
         const res = await fetch(`/api/prs?${params}`);
         const contentType = res.headers.get('content-type') ?? '';
         if (!contentType.includes('application/json')) {
@@ -146,47 +126,60 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
           writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
           return next;
         });
-        if (state === 'open' && prs.length >= 2) {
-          const mergedKey = repoPrKey(cwd, 'merged');
-          void mergedPromise.then((mergedList) => {
-            if (mergedList.length === 0) return;
-            setRepoPrs((prev) => {
-              const entry = prev[key];
-              if (!entry) return prev;
-              const stackMap = buildPrStackMap(entry.prs, mergedList);
-              const updatedOpen = entry.prs.map((p) => {
-                const stack = stackMap.get(p.number);
-                return stack ? { ...p, stack } : { ...p, stack: undefined };
-              });
-              const next = {
-                ...prev,
-                [mergedKey]: prev[mergedKey] ?? { loading: false, prs: mergedList, cached: true },
-                [key]: { ...entry, prs: updatedOpen },
-              };
-              writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
-              return next;
-            });
-          });
-        }
         setExpandedRepos((prev) => {
           if (prev[cwd] !== undefined) return prev;
           return { ...prev, [cwd]: prs.length > 0 };
         });
         if (state === 'open' && prs.length >= 2) {
-          void overlapPromise.then((map) => {
-            if (!map) return;
-            setRepoPrs((prev) => {
-              const entry = prev[key];
-              if (!entry) return prev;
-              const merged = entry.prs.map((p) => {
-                const list = map[String(p.number)];
-                return list && list.length > 0 ? { ...p, overlaps: list } : { ...p, overlaps: undefined };
+          const mergedKey = repoPrKey(cwd, 'merged');
+          void fetch(`/api/prs?${new URLSearchParams({ filter: 'all', state: 'merged', cwd })}`)
+            .then(async (r) =>
+              r.ok ? (((await r.json()) as { prs?: PrListItem[] }).prs ?? []) : [],
+            )
+            .catch(() => [] as PrListItem[])
+            .then((mergedList) => {
+              if (mergedList.length === 0) return;
+              setRepoPrs((prev) => {
+                const entry = prev[key];
+                if (!entry) return prev;
+                const stackMap = buildPrStackMap(entry.prs, mergedList);
+                const updatedOpen = entry.prs.map((p) => {
+                  const stack = stackMap.get(p.number);
+                  return stack ? { ...p, stack } : { ...p, stack: undefined };
+                });
+                const next = {
+                  ...prev,
+                  [mergedKey]: prev[mergedKey] ?? { loading: false, prs: mergedList, cached: true },
+                  [key]: { ...entry, prs: updatedOpen },
+                };
+                writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
+                return next;
               });
-              const next = { ...prev, [key]: { ...entry, prs: merged } };
-              writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
-              return next;
             });
-          });
+
+          void fetch(
+            `/api/prs/overlaps?${new URLSearchParams(forceRefresh ? { cwd, refresh: '1' } : { cwd })}`,
+          )
+            .then(async (r) =>
+              r.ok
+                ? ((await r.json()) as { overlaps?: Record<string, PrListItem['overlaps']> }).overlaps
+                : undefined,
+            )
+            .catch(() => undefined)
+            .then((map) => {
+              if (!map) return;
+              setRepoPrs((prev) => {
+                const entry = prev[key];
+                if (!entry) return prev;
+                const merged = entry.prs.map((p) => {
+                  const list = map[String(p.number)];
+                  return list && list.length > 0 ? { ...p, overlaps: list } : { ...p, overlaps: undefined };
+                });
+                const next = { ...prev, [key]: { ...entry, prs: merged } };
+                writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
+                return next;
+              });
+            });
         }
       } catch (err) {
         setRepoPrs((prev) => ({
@@ -462,14 +455,6 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
   const handleChangePrState = (next: PrListState) => {
     if (next === prState) return;
     setPrState(next);
-    if (section === 'repos') {
-      const openCwds = Object.entries(expandedRepos)
-        .filter(([, isOpen]) => isOpen)
-        .map(([cwd]) => cwd);
-      for (const cwd of openCwds) {
-        void fetchRepoPrs(cwd, next);
-      }
-    }
   };
 
   const anyRepoLoading = reposLoading || Object.values(repoPrs).some((state) => state.loading);

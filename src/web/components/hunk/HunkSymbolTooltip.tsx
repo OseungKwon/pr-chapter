@@ -1,8 +1,8 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { LinkExternalIcon } from '@primer/octicons-react';
 import type { ExternalCallerRef, ViewMode } from '../../../shared/types';
-import { highlightLine } from '../../lib/highlight';
-import { buildEditorHref, getEditorLabel, getEditorOpenMode } from '../../lib/editorLink';
+import { detectHighlightLanguage, highlightLine } from '../../lib/highlight';
+import { buildEditorHref, getEditorLabel, useEditorOpenMode } from '../../lib/editorLink';
 import { useLanguage } from '../../lib/i18n';
 
 const callersCache = new Map<string, ExternalCallerRef[]>();
@@ -63,6 +63,7 @@ export function HunkSymbolTooltip({
   onClose?: () => void;
 }) {
   const { t } = useLanguage();
+  const editorMode = useEditorOpenMode();
   const [callers, setCallers] = useState<ExternalCallerRef[] | null>(null);
 
   useEffect(() => {
@@ -70,7 +71,7 @@ export function HunkSymbolTooltip({
       setCallers(null);
       return;
     }
-    const cacheKey = `${hint.name}|${excludeFile ?? ''}`;
+    const cacheKey = `${repoRoot ?? ''}|${hint.name}|${excludeFile ?? ''}`;
     const cached = callersCache.get(cacheKey);
     if (cached) {
       setCallers(cached);
@@ -93,7 +94,7 @@ export function HunkSymbolTooltip({
     return () => {
       active = false;
     };
-  }, [hint?.floating, hint?.name, excludeFile]);
+  }, [hint?.floating, hint?.name, excludeFile, repoRoot]);
 
   useEffect(() => {
     if (!pinned || !onClose) return;
@@ -129,7 +130,7 @@ export function HunkSymbolTooltip({
             <button
               type="button"
               onClick={onClose}
-              aria-label="닫기"
+              aria-label={t('닫기')}
               className="shrink-0 cursor-pointer rounded-sm border-0 bg-transparent px-1.5 py-0.5 text-sm text-ink-muted hover:bg-hover hover:text-ink-primary"
             >
               ×
@@ -166,19 +167,18 @@ export function HunkSymbolTooltip({
                         <span className="shrink-0 text-ink-faint tabular-nums">{refs.length}</span>
                         {refs[0]?.kind === 'test' && (
                           <span className="shrink-0 rounded-sm bg-success-soft px-1.5 py-px text-[10px] font-medium text-success">
-                            테스트
+                            {t('테스트')}
                           </span>
                         )}
                         {repoRoot && (() => {
-                          const mode = getEditorOpenMode();
                           const firstLine = refs[0]?.line ?? 1;
-                          const href = buildEditorHref(repoRoot, filePath, firstLine, mode);
-                          const label = getEditorLabel(mode);
+                          const href = buildEditorHref(repoRoot, filePath, firstLine, editorMode);
+                          const label = getEditorLabel(editorMode);
                           return href ? (
                             <a
                               href={href}
-                              title={`${label}에서 열기`}
-                              aria-label={`${label}에서 열기`}
+                              title={t('{0}에서 열기', label)}
+                              aria-label={t('{0}에서 열기', label)}
                               className="ms-auto inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] text-ink-muted no-underline hover:bg-hover hover:text-ink-primary"
                             >
                               <LinkExternalIcon size={11} />
@@ -187,8 +187,8 @@ export function HunkSymbolTooltip({
                             <button
                               type="button"
                               onClick={() => void navigator.clipboard?.writeText(`${filePath}:${firstLine}`)}
-                              title="경로 복사"
-                              aria-label="경로 복사"
+                              title={t('경로 복사')}
+                              aria-label={t('경로 복사')}
                               className="ms-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-1.5 py-0.5 text-[11px] text-ink-muted hover:bg-hover hover:text-ink-primary"
                             >
                               <LinkExternalIcon size={11} />
@@ -208,7 +208,7 @@ export function HunkSymbolTooltip({
                             <code
                               className="min-w-0 flex-1 overflow-x-auto whitespace-pre font-mono text-xs text-syn-plain"
                               dangerouslySetInnerHTML={{
-                                __html: highlightLine(ref.preview, 'typescript'),
+                                __html: highlightLine(ref.preview, detectHighlightLanguage(filePath)),
                               }}
                             />
                           </li>
@@ -239,7 +239,10 @@ export function HunkSymbolTooltip({
       </p>
       {callers && callers.length > 0 && (
         <div className="mt-1.5 border-t border-border-subtle pt-1.5 font-mono text-[11px] text-ink-muted">
-          {t('다른 파일 {0}곳에서 사용 중 · 클릭해 보기', callers.length)}
+          {t(
+            '다른 파일 {0}곳에서 사용 중 · 클릭해 보기',
+            new Set(callers.map((r) => r.filePath)).size,
+          )}
         </div>
       )}
     </div>

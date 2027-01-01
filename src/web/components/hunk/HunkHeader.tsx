@@ -8,7 +8,7 @@ import {
 } from '@primer/octicons-react';
 import type { DiffHunk, HunkLayer } from '../../../shared/types';
 import { useLanguage } from '../../lib/i18n';
-import { buildEditorHref, getEditorLabel, getEditorOpenMode } from '../../lib/editorLink';
+import { buildEditorHref, getEditorLabel, useEditorOpenMode } from '../../lib/editorLink';
 import { cn } from '../ui';
 
 const LAYER_LABEL: Record<HunkLayer, string> = {
@@ -47,7 +47,7 @@ export function HunkHeader({
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
 
-  const editorMode = getEditorOpenMode();
+  const editorMode = useEditorOpenMode();
   const editorHref = buildEditorHref(repoRoot, hunk.filePath, hunk.newStart, editorMode);
   const editorLabel = getEditorLabel(editorMode);
 

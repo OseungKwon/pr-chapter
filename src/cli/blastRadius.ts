@@ -24,7 +24,7 @@ export async function scanExternalCallers(
   try {
     const { stdout } = await execFileAsync(
       'git',
-      ['grep', '-n', '-I', '-w', '--max-count=15', symbol],
+      ['grep', '-n', '-I', '-w', '-F', '--max-count=15', '-e', symbol],
       { cwd, maxBuffer: 4 * 1024 * 1024, signal },
     );
     const matches: ExternalCallerRef[] = [];

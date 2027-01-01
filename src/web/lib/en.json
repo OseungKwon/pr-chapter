@@ -407,5 +407,12 @@
   "다른 파일 {0}곳 · 참조 {1}건": "{0} other file(s) · {1} reference(s)",
   "사용처를 찾는 중...": "Searching usages...",
   "다른 파일에서 사용 중인 곳이 없어요.": "Not used in any other files.",
-  "VS Code에서 열기": "Open in VS Code"
+  "VS Code에서 열기": "Open in VS Code",
+  "{0}에서 열기": "Open in {0}",
+  "{0}에서 바로 열기": "Open in {0}",
+  "스택 PR (부모: #{0}, {1}/{2})": "Stacked PR (parent: #{0}, {1}/{2})",
+  "스택 PR (자식: {0})": "Stacked PR (children: {0})",
+  "외 {0}개": "+{0} more",
+  "리뷰 승인 {0}/{1}": "Approved {0}/{1}",
+  "'{0}' 저장소를 목록에서 제거할까요?": "Remove '{0}' from the repository list?"
 }

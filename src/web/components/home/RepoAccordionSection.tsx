@@ -229,7 +229,7 @@ export function RepoAccordionSection({
                           title={t('저장소 제거')}
                           onClick={() => {
                             const label = repo.repoFullName ?? repo.repoName;
-                            if (window.confirm(`'${label}' 저장소를 목록에서 제거할까요?`)) {
+                            if (window.confirm(t("'{0}' 저장소를 목록에서 제거할까요?", label))) {
                               void onRemoveRepo(repo.cwd);
                             }
                           }}

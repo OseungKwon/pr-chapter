@@ -256,7 +256,7 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown): v
   res.end(body);
 }
 
-async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
+async function fetchEnvironmentInfo(cwd: string, forceRefresh = false): Promise<EnvironmentInfo> {
   const repoName = path.basename(cwd);
   let resolvedCwd = cwd;
   let repoFullName: string | undefined;
@@ -275,7 +275,7 @@ async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
   }
 
   const cachedRepo = repoFullNameCache.get(resolvedCwd);
-  if (cachedRepo && Date.now() - cachedRepo.fetchedAt < ENV_CACHE_TTL_MS) {
+  if (!forceRefresh && cachedRepo && Date.now() - cachedRepo.fetchedAt < ENV_CACHE_TTL_MS) {
     repoFullName = cachedRepo.nameWithOwner;
   } else {
     try {
@@ -293,7 +293,7 @@ async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
     }
   }
 
-  if (githubUserCache && Date.now() - githubUserCache.fetchedAt < ENV_CACHE_TTL_MS) {
+  if (!forceRefresh && githubUserCache && Date.now() - githubUserCache.fetchedAt < ENV_CACHE_TTL_MS) {
     githubUser = githubUserCache.login;
     githubHost = 'github.com';
   } else {
@@ -473,7 +473,8 @@ export async function startViewerServer(
     }
 
     if (reqUrl.pathname === '/api/environment' && req.method === 'GET') {
-      const info = await fetchEnvironmentInfo(activeCwd);
+      const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
+      const info = await fetchEnvironmentInfo(activeCwd, forceRefresh);
       sendJson(res, 200, info);
       return;
     }

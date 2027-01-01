@@ -43,8 +43,7 @@ export function computeOverlapsFromFileMap(
       const other = prByNum.get(otherNum);
       if (!other) continue;
       const nonLockFiles = overlappingFiles.filter((f) => !LOCKFILE_RE.test(f));
-      const severity: 'high' | 'medium' =
-        nonLockFiles.length > 0 ? (nonLockFiles.length >= 3 ? 'high' : 'medium') : 'medium';
+      const severity: 'high' | 'medium' = nonLockFiles.length >= 3 ? 'high' : 'medium';
       conflicts.push({
         otherPrNumber: other.number,
         otherPrTitle: other.title,
@@ -69,7 +68,7 @@ export function computeOverlapsFromFileMap(
 async function fetchPrFilesBatch(
   cwd: string,
   prs: PrListItem[],
-): Promise<Map<number, string[]>> {
+): Promise<Map<number, string[]> | null> {
   const fileMap = new Map<number, string[]>();
   if (prs.length === 0) return fileMap;
 
@@ -83,10 +82,10 @@ async function fetchPrFilesBatch(
       const parsed = JSON.parse(stdout) as { nameWithOwner?: string };
       if (parsed.nameWithOwner?.includes('/')) repoFullName = parsed.nameWithOwner.trim();
     } catch {
-      return fileMap;
+      return null;
     }
   }
-  if (!repoFullName || !repoFullName.includes('/')) return fileMap;
+  if (!repoFullName || !repoFullName.includes('/')) return null;
   const [owner, name] = repoFullName.split('/');
 
   const aliases = prs
@@ -138,6 +137,7 @@ export async function detectPrOverlaps(
   const promise = (async () => {
     try {
       const fileMap = await fetchPrFilesBatch(cwd, targetPrs);
+      if (!fileMap) return {};
       const overlaps = computeOverlapsFromFileMap(targetPrs, fileMap);
       overlapCache.set(cwd, { fetchedAt: Date.now(), overlaps });
       return overlaps;
