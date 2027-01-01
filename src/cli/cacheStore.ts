@@ -50,6 +50,8 @@ export function computePrCacheId(prUrl: string | undefined): string | undefined 
   }
 }
 
+const prSyncFileMetaCache = new Map<string, { mtime: number; headSha?: string; valid: boolean }>();
+
 export async function readCachedPrSyncMap(
   cwd: string,
   ttlDays: CacheTtlDays = DEFAULT_CACHE_TTL_DAYS,
@@ -59,17 +61,38 @@ export async function readCachedPrSyncMap(
   const cutoff = Date.now() - ttlDays * DAY_MS;
 
   const files = await fs.readdir(dirPath).catch(() => []);
+  const livePaths = new Set<string>();
   for (const file of files) {
     const match = /^pr-([a-f0-9]{24})-[a-f0-9]{16}-[\w-]+\.json$/.exec(file);
     if (!match) continue;
     const prId = match[1];
     if (await hasMergeMarker(dirPath, prId)) continue;
     const fullPath = path.join(dirPath, file);
-    const envelope = await readFreshCacheEnvelope(fullPath, cutoff);
-    if (!envelope) continue;
+    livePaths.add(fullPath);
+    const mtime = await readCacheMtime(fullPath);
+    if (mtime === undefined || mtime <= cutoff) {
+      prSyncFileMetaCache.delete(fullPath);
+      continue;
+    }
+    let meta = prSyncFileMetaCache.get(fullPath);
+    if (!meta || meta.mtime !== mtime) {
+      const envelope = await readFreshCacheEnvelope(fullPath, cutoff);
+      meta = {
+        mtime,
+        valid: Boolean(envelope && envelope.schemaVersion === CACHE_SCHEMA_VERSION && envelope.session?.meta),
+        headSha: envelope?.session?.headSha,
+      };
+      prSyncFileMetaCache.set(fullPath, meta);
+    }
+    if (!meta.valid) continue;
     const set = result.get(prId) ?? new Set<string>();
-    if (envelope.session.headSha) set.add(envelope.session.headSha);
+    if (meta.headSha) set.add(meta.headSha);
     result.set(prId, set);
+  }
+  for (const key of prSyncFileMetaCache.keys()) {
+    if (key.startsWith(dirPath + path.sep) && !livePaths.has(key)) {
+      prSyncFileMetaCache.delete(key);
+    }
   }
   return result;
 }

@@ -88,8 +88,11 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
   );
 
   const { rows: splitRows, unifiedWordDiff } = useMemo(
-    () => buildAlignedSplitRows(hunk.lines),
-    [hunk.lines],
+    () =>
+      collapsed
+        ? { rows: [], unifiedWordDiff: new Map() }
+        : buildAlignedSplitRows(hunk.lines),
+    [hunk.lines, collapsed],
   );
 
   const commentsByKey = useMemo(() => {

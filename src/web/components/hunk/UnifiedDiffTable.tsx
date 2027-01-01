@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 import { PlusIcon } from '@primer/octicons-react';
 import type {
   CommentSide,
@@ -55,7 +55,7 @@ function getCommentKeyForLine(line: DiffLine): { side: CommentSide; line: number
   return null;
 }
 
-export function UnifiedDiffTable({
+export const UnifiedDiffTable = memo(function UnifiedDiffTable({
   hunk,
   symbolNotes,
   unifiedWordDiff,
@@ -78,22 +78,29 @@ export function UnifiedDiffTable({
   onCancelNewComment,
 }: UnifiedDiffTableProps) {
   const { t } = useLanguage();
+  const highlightedLines = useMemo(
+    () =>
+      hunk.lines.map((line, idx) => {
+        const markInfo = unifiedWordDiff.get(idx);
+        return annotateSymbolsInHtml(
+          highlightLineWithMarks(
+            line.content,
+            hunk.language,
+            markInfo?.ranges,
+            markInfo?.kind ?? 'diff-word-add',
+          ),
+          symbolNotes,
+        );
+      }),
+    [hunk.lines, hunk.language, unifiedWordDiff, symbolNotes],
+  );
 
   return (
     <table className="diff-table">
       <tbody>
         {hunk.lines.map((line, idx) => {
           const sign = line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ';
-          const markInfo = unifiedWordDiff.get(idx);
-          const highlighted = annotateSymbolsInHtml(
-            highlightLineWithMarks(
-              line.content,
-              hunk.language,
-              markInfo?.ranges,
-              markInfo?.kind ?? 'diff-word-add',
-            ),
-            symbolNotes,
-          );
+          const highlighted = highlightedLines[idx];
           const target = getCommentKeyForLine(line);
           const lineComments = target
             ? commentsByKey.get(`${target.side}:${target.line}`) ?? []
@@ -205,4 +212,4 @@ export function UnifiedDiffTable({
       </tbody>
     </table>
   );
-}
+});

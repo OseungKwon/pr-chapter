@@ -22,8 +22,7 @@ import type {
 import { MarkdownBody } from './MarkdownBody';
 import { PrMetaPopover, type MetaOptionItem } from './PrMetaPopover';
 import { Button, cn, ICON_SIZE } from './ui';
-
-export const OVERVIEW_GROUP_ID = '__pr-overview__';
+export { OVERVIEW_GROUP_ID } from '../lib/routes';
 
 interface PrOverviewProps {
   session: ReviewSession;

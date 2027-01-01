@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DiffLine, HunkLayer, InlineCommentDraft, ReviewSession } from '../../shared/types';
-import { buildSessionPath, parseRoute, syncBrowserUrl } from '../lib/routes';
-import { OVERVIEW_GROUP_ID } from '../components/PrOverview';
+import { buildSessionPath, OVERVIEW_GROUP_ID, parseRoute, syncBrowserUrl } from '../lib/routes';
 
 interface UseReviewSessionOptions {
   onSyncComments: (session: ReviewSession) => void;

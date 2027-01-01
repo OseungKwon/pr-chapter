@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppSettings, DiffHunk, ThemeId, ViewMode } from '../shared/types';
 import { useLanguage } from './lib/i18n';
 import { loadSavedTheme, loadViewMode, saveTheme, saveViewMode } from './lib/storage';
@@ -23,15 +23,31 @@ import { FeatureBrief } from './components/FeatureBrief';
 import { HunkCard } from './components/HunkCard';
 import { CollapsibleDrawer } from './components/CollapsibleDrawer';
 import { WorkspaceBanners } from './components/WorkspaceBanners';
-import { SourceDialog } from './components/SourceDialog';
-import { HomeWorkspace } from './components/HomeWorkspace';
-import { SettingsDialog } from './components/SettingsDialog';
-import { CommandPalette } from './components/CommandPalette';
-import { ReviewSubmitDialog } from './components/ReviewSubmitDialog';
-import { PrStatusDialog } from './components/PrStatusDialog';
-import { OVERVIEW_GROUP_ID, PrOverview } from './components/PrOverview';
 import { AnalyzeProgress } from './components/AnalyzeProgress';
 import { AiFallbackBanner } from './components/AiFallbackBanner';
+import { OVERVIEW_GROUP_ID } from './lib/routes';
+
+const HomeWorkspace = lazy(() =>
+  import('./components/HomeWorkspace').then((m) => ({ default: m.HomeWorkspace })),
+);
+const PrOverview = lazy(() =>
+  import('./components/PrOverview').then((m) => ({ default: m.PrOverview })),
+);
+const SourceDialog = lazy(() =>
+  import('./components/SourceDialog').then((m) => ({ default: m.SourceDialog })),
+);
+const SettingsDialog = lazy(() =>
+  import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })),
+);
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
+);
+const ReviewSubmitDialog = lazy(() =>
+  import('./components/ReviewSubmitDialog').then((m) => ({ default: m.ReviewSubmitDialog })),
+);
+const PrStatusDialog = lazy(() =>
+  import('./components/PrStatusDialog').then((m) => ({ default: m.PrStatusDialog })),
+);
 
 export function App() {
   const { t } = useLanguage();
@@ -276,28 +292,33 @@ export function App() {
     );
   }
 
-  const settingsDialog = review.session ? (
-    <SettingsDialog
-      open={activeModal === 'settings'}
-      session={review.session}
-      settings={env.settings}
-      envInfo={env.envInfo}
-      envLoading={env.envLoading}
-      envError={env.envError}
-      onRefreshEnvironment={env.refreshEnvironment}
-      onClose={() => setActiveModal(null)}
-      onSave={handleSaveSettings}
-    />
-  ) : null;
+  const settingsDialog =
+    review.session && activeModal === 'settings' ? (
+      <Suspense fallback={null}>
+        <SettingsDialog
+          open
+          session={review.session}
+          settings={env.settings}
+          envInfo={env.envInfo}
+          envLoading={env.envLoading}
+          envError={env.envError}
+          onRefreshEnvironment={env.refreshEnvironment}
+          onClose={() => setActiveModal(null)}
+          onSave={handleSaveSettings}
+        />
+      </Suspense>
+    ) : null;
 
   const homeView = (
     <>
-      <HomeWorkspace
-        envInfo={env.envInfo}
-        onOpenSettings={() => setActiveModal('settings')}
-        onChangeCwd={env.changeCwd}
-        onApply={handleOpenFromHome}
-      />
+      <Suspense fallback={null}>
+        <HomeWorkspace
+          envInfo={env.envInfo}
+          onOpenSettings={() => setActiveModal('settings')}
+          onChangeCwd={env.changeCwd}
+          onApply={handleOpenFromHome}
+        />
+      </Suspense>
       {settingsDialog}
     </>
   );
@@ -467,18 +488,20 @@ export function App() {
                 />
 
                 {review.isOverviewActive ? (
-                  <PrOverview
-                    key={session.id}
-                    session={session}
-                    prStatus={prStatusState.status}
-                    statusLoading={prStatusState.loading}
-                    onStatusChange={prStatusState.setStatus}
-                    onStartReview={() => {
-                      const first = session.groups[0];
-                      if (first) review.selectGroup(first.id);
-                    }}
-                    onOpenPrStatusDialog={() => setActiveModal('prStatus')}
-                  />
+                  <Suspense fallback={null}>
+                    <PrOverview
+                      key={session.id}
+                      session={session}
+                      prStatus={prStatusState.status}
+                      statusLoading={prStatusState.loading}
+                      onStatusChange={prStatusState.setStatus}
+                      onStartReview={() => {
+                        const first = session.groups[0];
+                        if (first) review.selectGroup(first.id);
+                      }}
+                      onOpenPrStatusDialog={() => setActiveModal('prStatus')}
+                    />
+                  </Suspense>
                 ) : (
                   <>
                     <FeatureBrief
@@ -534,49 +557,65 @@ export function App() {
           </main>
         </div>
 
-        <SourceDialog
-          open={activeModal === 'source'}
-          session={session}
-          envInfo={env.envInfo}
-          onClose={() => setActiveModal(null)}
-          onGoHome={review.goHome}
-          onOpenSettings={() => setActiveModal('settings')}
-          onApply={stream.reanalyze}
-        />
+        {activeModal === 'source' && (
+          <Suspense fallback={null}>
+            <SourceDialog
+              open
+              session={session}
+              envInfo={env.envInfo}
+              onClose={() => setActiveModal(null)}
+              onGoHome={review.goHome}
+              onOpenSettings={() => setActiveModal('settings')}
+              onApply={stream.reanalyze}
+            />
+          </Suspense>
+        )}
 
         {settingsDialog}
 
-        <CommandPalette
-          open={activeModal === 'palette'}
-          session={session}
-          onClose={() => setActiveModal(null)}
-          onSelect={review.selectGroup}
-        />
+        {activeModal === 'palette' && (
+          <Suspense fallback={null}>
+            <CommandPalette
+              open
+              session={session}
+              onClose={() => setActiveModal(null)}
+              onSelect={review.selectGroup}
+            />
+          </Suspense>
+        )}
 
-        <ReviewSubmitDialog
-          key={session.id}
-          open={activeModal === 'submit'}
-          session={session}
-          comments={inlineComments.comments}
-          onClose={() => setActiveModal(null)}
-          onDeleteComment={inlineComments.deleteComment}
-          onJumpToComment={review.jumpToComment}
-          onSubmitted={() => {
-            inlineComments.clearComments();
-            void prStatusState.refresh();
-          }}
-        />
+        {activeModal === 'submit' && (
+          <Suspense fallback={null}>
+            <ReviewSubmitDialog
+              key={session.id}
+              open
+              session={session}
+              comments={inlineComments.comments}
+              onClose={() => setActiveModal(null)}
+              onDeleteComment={inlineComments.deleteComment}
+              onJumpToComment={review.jumpToComment}
+              onSubmitted={() => {
+                inlineComments.clearComments();
+                void prStatusState.refresh();
+              }}
+            />
+          </Suspense>
+        )}
 
-        <PrStatusDialog
-          open={activeModal === 'prStatus'}
-          session={session}
-          status={prStatusState.status}
-          loading={prStatusState.loading}
-          statusError={prStatusState.error}
-          onRefresh={prStatusState.refresh}
-          onStatusChange={prStatusState.setStatus}
-          onClose={() => setActiveModal(null)}
-        />
+        {activeModal === 'prStatus' && (
+          <Suspense fallback={null}>
+            <PrStatusDialog
+              open
+              session={session}
+              status={prStatusState.status}
+              loading={prStatusState.loading}
+              statusError={prStatusState.error}
+              onRefresh={prStatusState.refresh}
+              onStatusChange={prStatusState.setStatus}
+              onClose={() => setActiveModal(null)}
+            />
+          </Suspense>
+        )}
       </div>
     </ReviewWorkspaceProvider>
   );

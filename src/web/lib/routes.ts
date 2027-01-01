@@ -1,5 +1,7 @@
 import type { ReviewSession } from '../../shared/types';
 
+export const OVERVIEW_GROUP_ID = '__pr-overview__';
+
 export type ParsedRoute =
   | { kind: 'home' }
   | { kind: 'local'; groupId?: string }

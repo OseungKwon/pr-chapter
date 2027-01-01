@@ -261,6 +261,23 @@ function escapeAttr(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+const symbolRegexCache = new WeakMap<Record<string, string>, RegExp | null>();
+
+function getSymbolRegex(symbolNotes: Record<string, string>): RegExp | null {
+  if (symbolRegexCache.has(symbolNotes)) {
+    return symbolRegexCache.get(symbolNotes) ?? null;
+  }
+  const keys = Object.keys(symbolNotes).filter((k) => k.length >= 2);
+  if (keys.length === 0) {
+    symbolRegexCache.set(symbolNotes, null);
+    return null;
+  }
+  const escapedKeys = keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(`\\b(${escapedKeys.join('|')})\\b`, 'g');
+  symbolRegexCache.set(symbolNotes, re);
+  return re;
+}
+
 /**
  * Adds hover tooltip attributes to known symbols inside already-highlighted HTML.
  */
@@ -269,16 +286,14 @@ export function annotateSymbolsInHtml(
   symbolNotes: Record<string, string> | undefined,
 ): string {
   if (!symbolNotes) return html;
-  const keys = Object.keys(symbolNotes).filter((k) => k.length >= 2);
-  if (keys.length === 0) return html;
-
-  const escapedKeys = keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const re = new RegExp(`\\b(${escapedKeys.join('|')})\\b`, 'g');
+  const re = getSymbolRegex(symbolNotes);
+  if (!re) return html;
 
   return html
     .split(/(<[^>]+>|&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z]+);)/g)
     .map((part) => {
       if (!part || part.startsWith('<') || part.startsWith('&')) return part;
+      re.lastIndex = 0;
       return part.replace(re, (match) => {
         const note = symbolNotes[match];
         if (!note) return match;

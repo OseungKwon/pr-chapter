@@ -74,6 +74,15 @@ async function fetchPrFilesBatch(
 
   let repoFullName = prs.find((p) => p.repoFullName)?.repoFullName;
   if (!repoFullName) {
+    for (const pr of prs) {
+      const match = pr.url?.match(/github\.com\/([^/]+\/[^/]+)\/pull\//i);
+      if (match?.[1]) {
+        repoFullName = match[1];
+        break;
+      }
+    }
+  }
+  if (!repoFullName) {
     try {
       const { stdout } = await execGh(['repo', 'view', '--json', 'nameWithOwner'], {
         cwd,

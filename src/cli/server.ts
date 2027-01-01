@@ -757,10 +757,18 @@ export async function startViewerServer(
       try {
         const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
         const targetCwd = requestedCwd
-        ? path.resolve(requestedCwd)
-        : await resolveCwdForSession(currentSession, currentSessionCwd);
+          ? path.resolve(requestedCwd)
+          : await resolveCwdForSession(currentSession, currentSessionCwd);
         const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
-        const openPrs = await listOpenPrs(targetCwd, 'all', 'open');
+        const openCacheKey = `${targetCwd}|all|open`;
+        const cachedOpen = prListCache.get(openCacheKey);
+        const openPrs =
+          !forceRefresh && cachedOpen && Date.now() - cachedOpen.fetchedAt < PR_LIST_CACHE_TTL_MS
+            ? cachedOpen.prs
+            : await listOpenPrs(targetCwd, 'all', 'open').then((prs) => {
+                prListCache.set(openCacheKey, { fetchedAt: Date.now(), prs });
+                return prs;
+              });
         const overlaps = await detectPrOverlaps(targetCwd, openPrs, forceRefresh);
         sendJson(res, 200, { overlaps });
       } catch (err) {
