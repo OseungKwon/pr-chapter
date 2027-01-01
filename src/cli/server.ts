@@ -16,7 +16,12 @@ import type {
   ReviewSession,
   SubmitReviewRequest,
 } from '../shared/types.js';
+import { detectPrOverlaps } from './conflictRadar.js';
 import { describeGithubCliError, execGh } from './githubCli.js';
+
+const ENV_CACHE_TTL_MS = 10 * 60 * 1000;
+const repoFullNameCache = new Map<string, { fetchedAt: number; nameWithOwner: string }>();
+let githubUserCache: { fetchedAt: number; login: string } | null = null;
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
 import { aiCliEnvironment, buildReviewSession, type AnalyzeProgressCallback } from './aiGrouper.js';
@@ -264,31 +269,45 @@ async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
     // keep raw cwd if not a git repo
   }
 
-  try {
-    const { stdout } = await execGh(['repo', 'view', '--json', 'nameWithOwner'], {
-      cwd: resolvedCwd,
-      timeout: 8_000,
-    });
-    const parsed = JSON.parse(stdout) as { nameWithOwner?: string };
-    if (parsed.nameWithOwner?.trim()) repoFullName = parsed.nameWithOwner.trim();
-  } catch {
-    // repo may not have a GitHub remote or gh not logged in
+  const cachedRepo = repoFullNameCache.get(resolvedCwd);
+  if (cachedRepo && Date.now() - cachedRepo.fetchedAt < ENV_CACHE_TTL_MS) {
+    repoFullName = cachedRepo.nameWithOwner;
+  } else {
+    try {
+      const { stdout } = await execGh(['repo', 'view', '--json', 'nameWithOwner'], {
+        cwd: resolvedCwd,
+        timeout: 8_000,
+      });
+      const parsed = JSON.parse(stdout) as { nameWithOwner?: string };
+      if (parsed.nameWithOwner?.trim()) {
+        repoFullName = parsed.nameWithOwner.trim();
+        repoFullNameCache.set(resolvedCwd, { fetchedAt: Date.now(), nameWithOwner: repoFullName });
+      }
+    } catch {
+      // repo may not have a GitHub remote or gh not logged in
+    }
   }
 
-  try {
-    const { stdout } = await execGh(['api', 'user', '--jq', '.login'], {
-      cwd: resolvedCwd,
-      timeout: 8_000,
-    });
-    const login = stdout.trim();
-    if (login && login !== 'null') {
-      githubUser = login;
-      githubHost = 'github.com';
-    } else {
-      githubError = 'GitHub API 응답에서 계정명을 확인하지 못했어요.';
+  if (githubUserCache && Date.now() - githubUserCache.fetchedAt < ENV_CACHE_TTL_MS) {
+    githubUser = githubUserCache.login;
+    githubHost = 'github.com';
+  } else {
+    try {
+      const { stdout } = await execGh(['api', 'user', '--jq', '.login'], {
+        cwd: resolvedCwd,
+        timeout: 8_000,
+      });
+      const login = stdout.trim();
+      if (login && login !== 'null') {
+        githubUser = login;
+        githubHost = 'github.com';
+        githubUserCache = { fetchedAt: Date.now(), login };
+      } else {
+        githubError = 'GitHub API 응답에서 계정명을 확인하지 못했어요.';
+      }
+    } catch (err) {
+      githubError = describeGithubCliError(err) ?? 'GitHub API에서 계정 정보를 가져오지 못했어요.';
     }
-  } catch (err) {
-    githubError = describeGithubCliError(err) ?? 'GitHub API에서 계정 정보를 가져오지 못했어요.';
   }
 
   return {
@@ -561,6 +580,25 @@ export async function startViewerServer(
       } catch (err) {
         sendJson(res, 400, {
           error: err instanceof Error ? err.message : '기준점 저장에 실패했어요.',
+        });
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/prs/overlaps' && req.method === 'GET') {
+      try {
+        const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
+        const targetCwd = requestedCwd ? path.resolve(requestedCwd) : activeCwd;
+        const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
+        const openPrs = await listOpenPrs(targetCwd, 'all', 'open');
+        const overlaps = await detectPrOverlaps(targetCwd, openPrs, forceRefresh);
+        sendJson(res, 200, { overlaps });
+      } catch (err) {
+        sendJson(res, 400, {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'PR 충돌 정보를 불러오지 못했어요.',
         });
       }
       return;

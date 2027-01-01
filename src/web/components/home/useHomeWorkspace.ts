@@ -48,6 +48,7 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
   const [repoBusy, setRepoBusy] = useState(false);
   const [repoError, setRepoError] = useState<string | null>(null);
   const [expandedRepos, setExpandedRepos] = useState<Record<string, boolean>>({});
+  const prefetchedRepoKeysRef = useRef<Set<string>>(new Set());
   const [repoPrs, setRepoPrs] = useState<Record<string, RepoPrEntry>>(() => {
     const saved = readLocalCache<Record<string, PrListItem[]>>(HOME_REPO_PRS_CACHE_KEY, {});
     const hydrated: Record<string, RepoPrEntry> = {};
@@ -96,6 +97,17 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
       try {
         const params = new URLSearchParams({ filter: 'all', state, cwd });
         if (forceRefresh) params.set('refresh', '1');
+        const overlapPromise =
+          state === 'open'
+            ? fetch(`/api/prs/overlaps?${new URLSearchParams(forceRefresh ? { cwd, refresh: '1' } : { cwd })}`)
+                .then(async (r) =>
+                  r.ok
+                    ? ((await r.json()) as { overlaps?: Record<string, PrListItem['overlaps']> }).overlaps
+                    : undefined,
+                )
+                .catch(() => undefined)
+            : Promise.resolve(undefined);
+
         const res = await fetch(`/api/prs?${params}`);
         const contentType = res.headers.get('content-type') ?? '';
         if (!contentType.includes('application/json')) {
@@ -103,11 +115,41 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
         }
         const data = (await res.json()) as { prs?: PrListItem[]; error?: string };
         if (!res.ok) throw new Error(data.error ?? 'PR 목록을 불러오지 못했어요.');
+        const prs = data.prs ?? [];
         setRepoPrs((prev) => {
-          const next = { ...prev, [key]: { loading: false, prs: data.prs ?? [], cached: true } };
+          const prevOverlaps = new Map(
+            (prev[key]?.prs ?? []).map((p) => [p.number, p.overlaps]),
+          );
+          const mergedPrs = prs.map((p) => {
+            const cachedOverlaps = prevOverlaps.get(p.number);
+            return cachedOverlaps && cachedOverlaps.length > 0
+              ? { ...p, overlaps: cachedOverlaps }
+              : p;
+          });
+          const next = { ...prev, [key]: { loading: false, prs: mergedPrs, cached: true } };
           writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
           return next;
         });
+        setExpandedRepos((prev) => {
+          if (prev[cwd] !== undefined) return prev;
+          return { ...prev, [cwd]: prs.length > 0 };
+        });
+        if (state === 'open' && prs.length >= 2) {
+          void overlapPromise.then((map) => {
+            if (!map) return;
+            setRepoPrs((prev) => {
+              const entry = prev[key];
+              if (!entry) return prev;
+              const merged = entry.prs.map((p) => {
+                const list = map[String(p.number)];
+                return list && list.length > 0 ? { ...p, overlaps: list } : { ...p, overlaps: undefined };
+              });
+              const next = { ...prev, [key]: { ...entry, prs: merged } };
+              writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
+              return next;
+            });
+          });
+        }
       } catch (err) {
         setRepoPrs((prev) => ({
           ...prev,
@@ -148,15 +190,15 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
   }, [section, envInfo?.cwd, loadRepos]);
 
   useEffect(() => {
-    if (!envInfo?.cwd) return;
-    setExpandedRepos((prev) => {
-      if (prev[envInfo.cwd] !== undefined) return prev;
-      return { ...prev, [envInfo.cwd]: true };
-    });
-    if (envInfo.repoFullName && !repoPrs[repoPrKey(envInfo.cwd, prState)]) {
-      void fetchRepoPrs(envInfo.cwd, prState);
+    if (section !== 'repos' || repos.length === 0) return;
+    for (const repo of repos) {
+      if (!repo.repoFullName) continue;
+      const key = repoPrKey(repo.cwd, prState);
+      if (prefetchedRepoKeysRef.current.has(key)) continue;
+      prefetchedRepoKeysRef.current.add(key);
+      void fetchRepoPrs(repo.cwd, prState);
     }
-  }, [envInfo?.cwd, envInfo?.repoFullName, prState, fetchRepoPrs, repoPrs]);
+  }, [section, repos, prState, fetchRepoPrs]);
 
   useEffect(() => {
     if (!isPrSection) return;

@@ -87,6 +87,14 @@ export interface DiffHunk {
   externalCallers?: ExternalCallerRef[];
 }
 
+export interface DecisionPoint {
+  id: string;
+  question: string;
+  rationale: string;
+  category: 'behavior' | 'compatibility' | 'error-handling' | 'security' | 'performance';
+  hunkId?: string;
+}
+
 export interface FeatureGroup {
   id: string;
   title: string;
@@ -96,6 +104,7 @@ export interface FeatureGroup {
   testHunkIds: string[];
   noiseHunkIds: string[];
   riskSignals?: RiskSignal[];
+  decisionPoints?: DecisionPoint[];
 }
 
 export type CliEngineId = 'agy' | 'claude' | 'gemini' | 'codex';
@@ -184,6 +193,14 @@ export type PrListFilter =
   | 'authored'
   | 'all';
 
+export interface PrOverlapConflict {
+  otherPrNumber: number;
+  otherPrTitle: string;
+  otherPrUrl?: string;
+  overlappingFiles: string[];
+  severity: 'high' | 'medium';
+}
+
 export interface PrListItem {
   number: number;
   title: string;
@@ -202,6 +219,7 @@ export interface PrListItem {
   reviewerCount?: number;
   headSha?: string;
   cacheStatus?: 'synced' | 'stale';
+  overlaps?: PrOverlapConflict[];
 }
 
 export interface PrThreadComment {
