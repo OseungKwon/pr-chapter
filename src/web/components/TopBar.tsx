@@ -262,13 +262,13 @@ export function TopBar() {
         {!switchingTargetLabel && session.meta.kind === 'github-pr' && (
           <Button
             variant="ghost"
-            className="text-ink-muted hover:text-ink-primary max-[960px]:hidden"
+            className="text-ink-muted hover:text-ink-primary max-[960px]:px-2"
             aria-label={t('PR 상태 및 머지')}
             title={t('PR 상태 · CI 체크 · 머지')}
             onClick={onOpenPrStatusDialog}
           >
             <GitMergeIcon size={14} />
-            <span>{t('PR · 머지')}</span>
+            <span className="max-[960px]:hidden">{t('PR · 머지')}</span>
           </Button>
         )}
 

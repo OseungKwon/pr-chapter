@@ -395,5 +395,17 @@
   "Rebase 후 머지": "Rebase and merge",
   "코멘트": "Comment",
   "승인": "Approve",
-  "변경 요청": "Request changes"
+  "변경 요청": "Request changes",
+  "사용처": "Usages",
+  "에디터 열기 방식": "Editor open mode",
+  "경로 복사": "Copy path",
+  "CLI가 실행 중인 기준 저장소": "Repository where the CLI is currently running",
+  "조건에 맞는 머지된 PR이 없어요.": "No merged PRs match the filters.",
+  "조건에 맞는 닫힌 PR이 없어요.": "No closed PRs match the filters.",
+  "충돌 가능 PR": "Potential conflict PRs",
+  "다른 파일 {0}곳에서 사용 중 · 클릭해 보기": "Used in {0} other file(s) · Click to view",
+  "다른 파일 {0}곳 · 참조 {1}건": "{0} other file(s) · {1} reference(s)",
+  "사용처를 찾는 중...": "Searching usages...",
+  "다른 파일에서 사용 중인 곳이 없어요.": "Not used in any other files.",
+  "VS Code에서 열기": "Open in VS Code"
 }

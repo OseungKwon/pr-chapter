@@ -150,6 +150,10 @@ function normalizeSettings(raw: Partial<AppSettings>): AppSettings {
     cacheTtlDays: CACHE_TTL_DAYS.find((days) => days === raw.cacheTtlDays) ?? DEFAULT_CACHE_TTL_DAYS,
     aiTimeoutSeconds:
       raw.aiTimeoutSeconds === 300 || raw.aiTimeoutSeconds === null ? raw.aiTimeoutSeconds : 180,
+    editorOpenMode:
+      raw.editorOpenMode === 'cursor-url' || raw.editorOpenMode === 'copy'
+        ? raw.editorOpenMode
+        : 'vscode-url',
   };
 }
 
@@ -336,11 +340,24 @@ export async function startViewerServer(
     return status;
   };
 
+  const resolveCwdForSession = async (session: ReviewSession, fallback: string): Promise<string> => {
+    const prUrl = session.meta.prUrl ?? '';
+    const match = prUrl.match(/github\.com\/([^/]+\/[^/]+)\/pull\//i);
+    if (match?.[1]) {
+      const targetRepo = match[1].toLowerCase();
+      const repos = await readRecentRepos();
+      const found = repos.find((r) => r.repoFullName?.toLowerCase() === targetRepo);
+      if (found?.cwd) return found.cwd;
+    }
+    return fallback;
+  };
+
   const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url ?? '/', `http://127.0.0.1:${options.port}`);
 
     if (reqUrl.pathname === '/api/session' && req.method === 'GET') {
-      sendJson(res, 200, currentSession);
+      const resolvedRoot = await resolveCwdForSession(currentSession, currentSessionCwd);
+      sendJson(res, 200, { ...currentSession, repoRoot: resolvedRoot });
       return;
     }
 
@@ -542,8 +559,9 @@ export async function startViewerServer(
           sendJson(res, 400, { error: 'path 파라미터가 필요해요.' });
           return;
         }
+        const targetCwd = await resolveCwdForSession(currentSession, currentSessionCwd);
         const result = await readFileContextLines({
-          cwd: activeCwd,
+          cwd: targetCwd,
           filePath,
           start: Number.isFinite(start) ? start : 1,
           end: Number.isFinite(end) ? end : 20,
@@ -594,7 +612,9 @@ export async function startViewerServer(
       }
       const excludeFile = reqUrl.searchParams.get('excludeFile')?.trim();
       const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
-      const targetCwd = requestedCwd ? path.resolve(requestedCwd) : activeCwd;
+      const targetCwd = requestedCwd
+        ? path.resolve(requestedCwd)
+        : await resolveCwdForSession(currentSession, currentSessionCwd);
       const exclude = new Set<string>(excludeFile ? [excludeFile] : []);
       const callers = await scanExternalCallers(symbol, exclude, targetCwd);
       sendJson(res, 200, { callers });
@@ -604,7 +624,9 @@ export async function startViewerServer(
     if (reqUrl.pathname === '/api/prs/overlaps' && req.method === 'GET') {
       try {
         const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
-        const targetCwd = requestedCwd ? path.resolve(requestedCwd) : activeCwd;
+        const targetCwd = requestedCwd
+        ? path.resolve(requestedCwd)
+        : await resolveCwdForSession(currentSession, currentSessionCwd);
         const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
         const openPrs = await listOpenPrs(targetCwd, 'all', 'open');
         const overlaps = await detectPrOverlaps(targetCwd, openPrs, forceRefresh);
@@ -632,7 +654,9 @@ export async function startViewerServer(
         const rawState = reqUrl.searchParams.get('state');
         const state = rawState === 'merged' || rawState === 'closed' ? rawState : 'open';
         const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
-        const targetCwd = requestedCwd ? path.resolve(requestedCwd) : activeCwd;
+        const targetCwd = requestedCwd
+        ? path.resolve(requestedCwd)
+        : await resolveCwdForSession(currentSession, currentSessionCwd);
         const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
         const annotateCache = async (items: PrListItem[]): Promise<PrListItem[]> => {
           const { cacheTtlDays } = await readSettings();

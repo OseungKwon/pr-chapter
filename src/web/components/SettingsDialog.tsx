@@ -1,4 +1,5 @@
 import { useLanguage } from '../lib/i18n';
+import { setEditorOpenMode } from '../lib/editorLink';
 import { CACHE_TTL_DAYS } from '../../shared/cacheSettings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SyncIcon, XIcon } from '@primer/octicons-react';
@@ -166,6 +167,7 @@ export function SettingsDialog({
     setError(null);
     try {
       await onSave(draft, reanalyze);
+      setEditorOpenMode(draft.editorOpenMode ?? 'vscode-url');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('설정을 저장하지 못했어요.'));
@@ -220,6 +222,27 @@ export function SettingsDialog({
                     { value: 'system', label: t('브라우저 언어 사용') },
                     { value: 'en', label: 'English' },
                     { value: 'ko', label: '한국어' },
+                  ]}
+                />
+              </div>
+
+              <div className="flex flex-col gap-[7px]">
+                <FieldLabel htmlFor="settings-editor-mode">
+                  {t('에디터 열기 방식')}
+                </FieldLabel>
+                <CustomSelect
+                  id="settings-editor-mode"
+                  value={draft.editorOpenMode ?? 'vscode-url'}
+                  onChange={(v) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      editorOpenMode: v as NonNullable<AppSettings['editorOpenMode']>,
+                    }))
+                  }
+                  options={[
+                    { value: 'vscode-url', label: 'VS Code (vscode://)' },
+                    { value: 'cursor-url', label: 'Cursor (cursor://)' },
+                    { value: 'copy', label: t('경로 복사') },
                   ]}
                 />
               </div>

@@ -56,6 +56,7 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
   const [expanding, setExpanding] = useState<'up' | 'down' | null>(null);
   const [freshLineKeys, setFreshLineKeys] = useState<Set<string>>(new Set());
   const [activeHint, setActiveHint] = useState<ActiveSymbolHint | null>(null);
+  const [pinnedHint, setPinnedHint] = useState<ActiveSymbolHint | null>(null);
 
   const {
     composerRange,
@@ -238,6 +239,13 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
               const next = resolveSymbolHintFromMouseOver(e, viewMode);
               if (next) setActiveHint(next);
             }}
+            onClick={(e) => {
+              const next = resolveSymbolHintFromMouseOver(e, viewMode);
+              if (next) {
+                e.stopPropagation();
+                setPinnedHint(next);
+              }
+            }}
             onMouseOut={(e) => {
               const el = (e.target as HTMLElement | null)?.closest('.syn-symbol-hint');
               if (!el) return;
@@ -282,7 +290,13 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
             </button>
           )}
 
-          <HunkSymbolTooltip hint={activeHint} />
+          <HunkSymbolTooltip
+            hint={pinnedHint ?? activeHint}
+            excludeFile={hunk.filePath}
+            repoRoot={session.repoRoot}
+            pinned={pinnedHint !== null}
+            onClose={() => setPinnedHint(null)}
+          />
         </>
       )}
     </article>

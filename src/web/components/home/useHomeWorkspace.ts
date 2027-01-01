@@ -109,6 +109,15 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
                 .catch(() => undefined)
             : Promise.resolve(undefined);
 
+        const mergedPromise =
+          state === 'open'
+            ? fetch(`/api/prs?${new URLSearchParams({ filter: 'all', state: 'merged', cwd })}`)
+                .then(async (r) =>
+                  r.ok ? (((await r.json()) as { prs?: PrListItem[] }).prs ?? []) : [],
+                )
+                .catch(() => [] as PrListItem[])
+            : Promise.resolve([] as PrListItem[]);
+
         const res = await fetch(`/api/prs?${params}`);
         const contentType = res.headers.get('content-type') ?? '';
         if (!contentType.includes('application/json')) {
@@ -139,32 +148,25 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
         });
         if (state === 'open' && prs.length >= 2) {
           const mergedKey = repoPrKey(cwd, 'merged');
-          void fetch(`/api/prs?${new URLSearchParams({ filter: 'all', state: 'merged', cwd })}`)
-            .then(async (r) => {
-              if (!r.ok) return;
-              const mergedData = (await r.json()) as { prs?: PrListItem[] };
-              const mergedList = mergedData.prs ?? [];
-              if (mergedList.length === 0) return;
-              setRepoPrs((prev) => {
-                const entry = prev[key];
-                if (!entry) return prev;
-                const stackMap = buildPrStackMap(entry.prs, mergedList);
-                const updatedOpen = entry.prs.map((p) => {
-                  const stack = stackMap.get(p.number);
-                  return stack ? { ...p, stack } : { ...p, stack: undefined };
-                });
-                const next = {
-                  ...prev,
-                  [mergedKey]: prev[mergedKey] ?? { loading: false, prs: mergedList, cached: true },
-                  [key]: { ...entry, prs: updatedOpen },
-                };
-                writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
-                return next;
+          void mergedPromise.then((mergedList) => {
+            if (mergedList.length === 0) return;
+            setRepoPrs((prev) => {
+              const entry = prev[key];
+              if (!entry) return prev;
+              const stackMap = buildPrStackMap(entry.prs, mergedList);
+              const updatedOpen = entry.prs.map((p) => {
+                const stack = stackMap.get(p.number);
+                return stack ? { ...p, stack } : { ...p, stack: undefined };
               });
-            })
-            .catch(() => {
-              // ignore non-critical bridge fetch errors
+              const next = {
+                ...prev,
+                [mergedKey]: prev[mergedKey] ?? { loading: false, prs: mergedList, cached: true },
+                [key]: { ...entry, prs: updatedOpen },
+              };
+              writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
+              return next;
             });
+          });
         }
         setExpandedRepos((prev) => {
           if (prev[cwd] !== undefined) return prev;

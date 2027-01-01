@@ -307,6 +307,8 @@ export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high';
 export type Language = 'en' | 'ko';
 export type AiTimeoutSeconds = 180 | 300 | null;
 
+export type EditorOpenMode = 'vscode-url' | 'cursor-url' | 'copy';
+
 export interface AppSettings {
   defaultEngine: 'auto' | CliEngineId | 'none';
   model: string;
@@ -314,6 +316,7 @@ export interface AppSettings {
   aiTimeoutSeconds: AiTimeoutSeconds;
   useCache: boolean;
   cacheTtlDays: CacheTtlDays;
+  editorOpenMode?: EditorOpenMode;
 }
 
 export type AnalyzeStageId = 'fetch' | 'parse' | 'cache' | 'ai' | 'validate';
