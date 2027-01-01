@@ -2,7 +2,7 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import { LinkExternalIcon } from '@primer/octicons-react';
 import type { ExternalCallerRef, ViewMode } from '../../../shared/types';
 import { detectHighlightLanguage, highlightLine } from '../../lib/highlight';
-import { buildEditorHref, getEditorLabel, useEditorOpenMode } from '../../lib/editorLink';
+import { buildEditorHref, getEditorLabel, useEditorLinkConfig } from '../../lib/editorLink';
 import { useLanguage } from '../../lib/i18n';
 
 const callersCache = new Map<string, ExternalCallerRef[]>();
@@ -63,7 +63,7 @@ export function HunkSymbolTooltip({
   onClose?: () => void;
 }) {
   const { t } = useLanguage();
-  const editorMode = useEditorOpenMode();
+  const { mode: editorMode, customTemplate } = useEditorLinkConfig();
   const [callers, setCallers] = useState<ExternalCallerRef[] | null>(null);
 
   useEffect(() => {
@@ -172,8 +172,14 @@ export function HunkSymbolTooltip({
                         )}
                         {repoRoot && (() => {
                           const firstLine = refs[0]?.line ?? 1;
-                          const href = buildEditorHref(repoRoot, filePath, firstLine, editorMode);
-                          const label = getEditorLabel(editorMode);
+                          const href = buildEditorHref(
+                            repoRoot,
+                            filePath,
+                            firstLine,
+                            editorMode,
+                            customTemplate,
+                          );
+                          const label = getEditorLabel(editorMode, customTemplate);
                           return href ? (
                             <a
                               href={href}

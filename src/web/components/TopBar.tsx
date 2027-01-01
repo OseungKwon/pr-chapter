@@ -170,35 +170,26 @@ export function TopBar() {
         <Tooltip
           side="bottom"
           align="right"
-          contentClassName={hasPendingPrUpdate ? 'max-w-[340px] px-2.5 py-2' : undefined}
+          contentClassName={hasPendingPrUpdate ? 'max-w-[320px] px-2.5 py-1.5' : undefined}
           label={
             hasPendingPrUpdate ? (
-              <span className="flex flex-col gap-1.5">
-                <span className="font-semibold text-warn">
-                  {pendingPrCommits && pendingPrCommits.length > 0
-                    ? t('새 커밋 {0}건 · 클릭해 다시 분석', pendingPrCommits.length)
-                    : t('새 커밋이 올라왔어요 · 클릭해 다시 분석')}
+              pendingPrCommits && pendingPrCommits.length > 0 ? (
+                <span className="flex flex-col gap-1">
+                  {pendingPrCommits.slice(0, 6).map((c) => (
+                    <span key={c.sha} className="flex items-baseline gap-1.5 text-[11px]">
+                      <span className="shrink-0 font-mono text-ink-faint">{c.sha}</span>
+                      <span className="truncate text-ink-primary">{c.message || '(no message)'}</span>
+                    </span>
+                  ))}
+                  {pendingPrCommits.length > 6 && (
+                    <span className="text-[10.5px] text-ink-muted">
+                      {t('외 {0}개', pendingPrCommits.length - 6)}
+                    </span>
+                  )}
                 </span>
-                {pendingPrCommits && pendingPrCommits.length > 0 ? (
-                  <span className="flex flex-col gap-1">
-                    {pendingPrCommits.slice(0, 6).map((c) => (
-                      <span key={c.sha} className="flex items-baseline gap-1.5 text-[11px]">
-                        <span className="shrink-0 font-mono text-ink-faint">{c.sha}</span>
-                        <span className="truncate text-ink-body">{c.message || '(no message)'}</span>
-                      </span>
-                    ))}
-                    {pendingPrCommits.length > 6 && (
-                      <span className="text-[10.5px] text-ink-muted">
-                        {t('외 {0}개', pendingPrCommits.length - 6)}
-                      </span>
-                    )}
-                  </span>
-                ) : (
-                  pendingPrUpdateMessage && (
-                    <span className="truncate text-ink-body">{pendingPrUpdateMessage}</span>
-                  )
-                )}
-              </span>
+              ) : (
+                pendingPrUpdateMessage || t('다시 분석')
+              )
             ) : (
               t('다시 분석')
             )

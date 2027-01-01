@@ -8,7 +8,7 @@ import {
 } from '@primer/octicons-react';
 import type { DiffHunk, HunkLayer } from '../../../shared/types';
 import { useLanguage } from '../../lib/i18n';
-import { buildEditorHref, getEditorLabel, useEditorOpenMode } from '../../lib/editorLink';
+import { buildEditorHref, getEditorLabel, useEditorLinkConfig } from '../../lib/editorLink';
 import { cn } from '../ui';
 
 const LAYER_LABEL: Record<HunkLayer, string> = {
@@ -47,9 +47,15 @@ export function HunkHeader({
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
 
-  const editorMode = useEditorOpenMode();
-  const editorHref = buildEditorHref(repoRoot, hunk.filePath, hunk.newStart, editorMode);
-  const editorLabel = getEditorLabel(editorMode);
+  const { mode: editorMode, customTemplate } = useEditorLinkConfig();
+  const editorHref = buildEditorHref(
+    repoRoot,
+    hunk.filePath,
+    hunk.newStart,
+    editorMode,
+    customTemplate,
+  );
+  const editorLabel = getEditorLabel(editorMode, customTemplate);
 
   const handleCopyPath = async () => {
     try {
@@ -66,7 +72,9 @@ export function HunkHeader({
       <header
         className={cn(
           'flex min-h-10 items-center justify-between gap-2 bg-surface px-4',
-          collapsed ? 'rounded-lg' : 'rounded-t-lg border-b border-border-subtle',
+          collapsed
+            ? 'rounded-lg'
+            : 'sticky top-[var(--topbar-height)] z-[15] rounded-t-lg border-b border-border-subtle',
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 font-mono text-sm">

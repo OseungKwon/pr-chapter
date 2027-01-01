@@ -416,5 +416,8 @@
   "스택 PR (자식: {0})": "Stacked PR (children: {0})",
   "외 {0}개": "+{0} more",
   "리뷰 승인 {0}/{1}": "Approved {0}/{1}",
-  "'{0}' 저장소를 목록에서 제거할까요?": "Remove '{0}' from the repository list?"
+  "'{0}' 저장소를 목록에서 제거할까요?": "Remove '{0}' from the repository list?",
+  "감지됨": "Detected",
+  "직접 입력 (URL 스킴/템플릿)": "Custom (URL scheme or template)",
+  "에디터 URL 스킴 또는 템플릿": "Editor URL scheme or template"
 }

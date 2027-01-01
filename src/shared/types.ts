@@ -307,7 +307,14 @@ export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high';
 export type Language = 'en' | 'ko';
 export type AiTimeoutSeconds = 180 | 300 | null;
 
-export type EditorOpenMode = 'vscode-url' | 'cursor-url' | 'copy';
+export type EditorOpenMode =
+  | 'vscode-url'
+  | 'cursor-url'
+  | 'antigravity-url'
+  | 'windsurf-url'
+  | 'zed-url'
+  | 'copy'
+  | 'custom';
 
 export interface AppSettings {
   defaultEngine: 'auto' | CliEngineId | 'none';
@@ -317,6 +324,7 @@ export interface AppSettings {
   useCache: boolean;
   cacheTtlDays: CacheTtlDays;
   editorOpenMode?: EditorOpenMode;
+  editorCustomTemplate?: string;
 }
 
 export type AnalyzeStageId = 'fetch' | 'parse' | 'cache' | 'ai' | 'validate';
@@ -354,4 +362,5 @@ export interface EnvironmentInfo {
   githubUser?: string;
   githubHost?: string;
   githubError?: string;
+  detectedEditors?: EditorOpenMode[];
 }

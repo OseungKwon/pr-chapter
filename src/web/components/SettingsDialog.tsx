@@ -167,7 +167,7 @@ export function SettingsDialog({
     setError(null);
     try {
       await onSave(draft, reanalyze);
-      setEditorOpenMode(draft.editorOpenMode ?? 'vscode-url');
+      setEditorOpenMode(draft.editorOpenMode ?? 'vscode-url', draft.editorCustomTemplate ?? '');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('설정을 저장하지 못했어요.'));
@@ -230,21 +230,52 @@ export function SettingsDialog({
                 <FieldLabel htmlFor="settings-editor-mode">
                   {t('에디터 열기 방식')}
                 </FieldLabel>
-                <CustomSelect
-                  id="settings-editor-mode"
-                  value={draft.editorOpenMode ?? 'vscode-url'}
-                  onChange={(v) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      editorOpenMode: v as NonNullable<AppSettings['editorOpenMode']>,
-                    }))
-                  }
-                  options={[
+                {(() => {
+                  const detected = new Set(envInfo?.detectedEditors ?? []);
+                  const presets: Array<{ value: NonNullable<AppSettings['editorOpenMode']>; label: string }> = [
                     { value: 'vscode-url', label: 'VS Code (vscode://)' },
                     { value: 'cursor-url', label: 'Cursor (cursor://)' },
-                    { value: 'copy', label: t('경로 복사') },
-                  ]}
-                />
+                    { value: 'antigravity-url', label: 'Antigravity (antigravity://)' },
+                    { value: 'windsurf-url', label: 'Windsurf (windsurf://)' },
+                    { value: 'zed-url', label: 'Zed (zed://)' },
+                  ];
+                  const sortedPresets = [
+                    ...presets.filter((p) => detected.has(p.value)),
+                    ...presets.filter((p) => !detected.has(p.value)),
+                  ].map((p) => ({
+                    value: p.value,
+                    label: detected.has(p.value) ? `${p.label} · ${t('감지됨')}` : p.label,
+                  }));
+                  return (
+                    <CustomSelect
+                      id="settings-editor-mode"
+                      value={draft.editorOpenMode ?? 'vscode-url'}
+                      onChange={(v) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          editorOpenMode: v as NonNullable<AppSettings['editorOpenMode']>,
+                        }))
+                      }
+                      options={[
+                        ...sortedPresets,
+                        { value: 'custom', label: t('직접 입력 (URL 스킴/템플릿)') },
+                        { value: 'copy', label: t('경로 복사') },
+                      ]}
+                    />
+                  );
+                })()}
+                {draft.editorOpenMode === 'custom' && (
+                  <input
+                    type="text"
+                    value={draft.editorCustomTemplate ?? ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, editorCustomTemplate: e.target.value }))
+                    }
+                    placeholder="vscode-insiders 또는 idea://open?file={path}&line={line}"
+                    aria-label={t('에디터 URL 스킴 또는 템플릿')}
+                    className="h-9 w-full rounded-md border border-border bg-canvas px-3 font-mono text-xs text-ink-primary outline-none transition-colors placeholder:text-ink-faint focus:border-border-strong focus:shadow-[0_0_0_3px_var(--accent-soft)]"
+                  />
+                )}
               </div>
 
               <div className="flex flex-col gap-[7px]">

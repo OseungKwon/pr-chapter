@@ -9,6 +9,7 @@ import { CACHE_TTL_DAYS, DEFAULT_CACHE_TTL_DAYS } from '../shared/cacheSettings.
 import type {
   AnalyzeProgressEvent,
   AppSettings,
+  EditorOpenMode,
   EnvironmentInfo,
   Language,
   MergeMethod,
@@ -23,6 +24,64 @@ import { describeGithubCliError, execGh } from './githubCli.js';
 const ENV_CACHE_TTL_MS = 10 * 60 * 1000;
 const repoFullNameCache = new Map<string, { fetchedAt: number; nameWithOwner: string }>();
 let githubUserCache: { fetchedAt: number; login: string } | null = null;
+let detectedEditorsCache: { fetchedAt: number; editors: EditorOpenMode[] } | null = null;
+
+const EDITOR_PROBES: Array<{
+  mode: EditorOpenMode;
+  macApps: string[];
+  bins: string[];
+}> = [
+  { mode: 'cursor-url', macApps: ['Cursor.app'], bins: ['cursor'] },
+  { mode: 'antigravity-url', macApps: ['Antigravity.app'], bins: ['agy', 'antigravity'] },
+  { mode: 'vscode-url', macApps: ['Visual Studio Code.app'], bins: ['code'] },
+  { mode: 'windsurf-url', macApps: ['Windsurf.app'], bins: ['windsurf'] },
+  { mode: 'zed-url', macApps: ['Zed.app'], bins: ['zed'] },
+];
+
+async function pathExists(p: string): Promise<boolean> {
+  try {
+    await fs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function detectInstalledEditors(forceRefresh = false): Promise<EditorOpenMode[]> {
+  if (!forceRefresh && detectedEditorsCache && Date.now() - detectedEditorsCache.fetchedAt < ENV_CACHE_TTL_MS) {
+    return detectedEditorsCache.editors;
+  }
+  const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const homeApps = path.join(os.homedir(), 'Applications');
+  const found: EditorOpenMode[] = [];
+
+  for (const probe of EDITOR_PROBES) {
+    let installed = false;
+    if (process.platform === 'darwin') {
+      for (const app of probe.macApps) {
+        if ((await pathExists(path.join('/Applications', app))) || (await pathExists(path.join(homeApps, app)))) {
+          installed = true;
+          break;
+        }
+      }
+    }
+    if (!installed) {
+      for (const bin of probe.bins) {
+        for (const dir of pathDirs) {
+          if (await pathExists(path.join(dir, bin))) {
+            installed = true;
+            break;
+          }
+        }
+        if (installed) break;
+      }
+    }
+    if (installed) found.push(probe.mode);
+  }
+
+  detectedEditorsCache = { fetchedAt: Date.now(), editors: found };
+  return found;
+}
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
 import { aiCliEnvironment, buildReviewSession, type AnalyzeProgressCallback } from './aiGrouper.js';
@@ -151,9 +210,16 @@ function normalizeSettings(raw: Partial<AppSettings>): AppSettings {
     aiTimeoutSeconds:
       raw.aiTimeoutSeconds === 300 || raw.aiTimeoutSeconds === null ? raw.aiTimeoutSeconds : 180,
     editorOpenMode:
-      raw.editorOpenMode === 'cursor-url' || raw.editorOpenMode === 'copy'
+      raw.editorOpenMode === 'cursor-url' ||
+      raw.editorOpenMode === 'antigravity-url' ||
+      raw.editorOpenMode === 'windsurf-url' ||
+      raw.editorOpenMode === 'zed-url' ||
+      raw.editorOpenMode === 'copy' ||
+      raw.editorOpenMode === 'custom'
         ? raw.editorOpenMode
         : 'vscode-url',
+    editorCustomTemplate:
+      typeof raw.editorCustomTemplate === 'string' ? raw.editorCustomTemplate.trim() : '',
   };
 }
 
@@ -315,6 +381,8 @@ async function fetchEnvironmentInfo(cwd: string, forceRefresh = false): Promise<
     }
   }
 
+  const detectedEditors = await detectInstalledEditors(forceRefresh);
+
   return {
     cwd: resolvedCwd,
     repoName: path.basename(resolvedCwd) || repoName,
@@ -322,6 +390,7 @@ async function fetchEnvironmentInfo(cwd: string, forceRefresh = false): Promise<
     githubUser,
     githubHost,
     githubError,
+    detectedEditors,
   };
 }
 

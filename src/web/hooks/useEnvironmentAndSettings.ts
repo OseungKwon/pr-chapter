@@ -45,7 +45,9 @@ export function useEnvironmentAndSettings() {
       .then((data) => {
         if (!controller.signal.aborted && data) {
           setSettings(data);
-          if (data.editorOpenMode) setEditorOpenMode(data.editorOpenMode);
+          if (data.editorOpenMode) {
+            setEditorOpenMode(data.editorOpenMode, data.editorCustomTemplate ?? '');
+          }
         }
       })
       .catch(() => {
@@ -85,7 +87,9 @@ export function useEnvironmentAndSettings() {
         throw new Error(data.error ?? t('설정을 저장하지 못했어요.'));
       }
       setSettings(data);
-      if (data.editorOpenMode) setEditorOpenMode(data.editorOpenMode);
+      if (data.editorOpenMode) {
+        setEditorOpenMode(data.editorOpenMode, data.editorCustomTemplate ?? '');
+      }
       return data;
     },
     [t],

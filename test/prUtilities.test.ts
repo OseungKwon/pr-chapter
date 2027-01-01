@@ -66,7 +66,7 @@ test('computeOverlapsFromFileMap ranks high severity for 3+ non-lock files and p
   assert.deepEqual(overlaps[1]?.[1].overlappingFiles, ['package-lock.json']);
 });
 
-test('buildEditorHref normalizes leading slashes and encodes special path characters', () => {
+test('buildEditorHref normalizes leading slashes, encodes paths, and supports custom templates', () => {
   assert.equal(
     buildEditorHref('/Users/dev/my repo/', 'src/pages/[id].tsx', 42, 'vscode-url'),
     'vscode://file/Users/dev/my%20repo/src/pages/%5Bid%5D.tsx:42',
@@ -75,6 +75,19 @@ test('buildEditorHref normalizes leading slashes and encodes special path charac
     buildEditorHref('C:/work/repo', '/src/index.ts', 7, 'cursor-url'),
     'cursor://file/C:/work/repo/src/index.ts:7',
   );
+  assert.equal(
+    buildEditorHref('/Users/dev/repo', 'a.ts', 12, 'antigravity-url'),
+    'antigravity://file/Users/dev/repo/a.ts:12',
+  );
+  assert.equal(
+    buildEditorHref('/Users/dev/repo', 'a.ts', 12, 'custom', 'vscode-insiders'),
+    'vscode-insiders://file/Users/dev/repo/a.ts:12',
+  );
+  assert.equal(
+    buildEditorHref('/Users/dev/repo', 'a.ts', 12, 'custom', 'idea://open?file={path}&line={line}'),
+    'idea://open?file=/Users/dev/repo/a.ts&line=12',
+  );
+  assert.equal(buildEditorHref('/Users/dev/repo', 'a.ts', 1, 'custom', '  '), null);
   assert.equal(buildEditorHref('/Users/dev/repo', 'a.ts', 1, 'copy'), null);
 });
 
