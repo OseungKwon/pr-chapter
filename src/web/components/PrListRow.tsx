@@ -94,6 +94,9 @@ export const PrListRow = memo(function PrListRow({
           <span className="truncate text-[13px] font-semibold text-ink-primary">
             #{item.number} {item.title}
           </span>
+          {isCurrent && (
+            <CheckIcon size={ICON_SIZE.sm} className="ml-auto shrink-0 text-accent" aria-label={t('현재')} />
+          )}
         </span>
         <span className="flex min-h-[18px] items-center justify-between gap-3 font-mono text-xs text-ink-muted">
           <span className="min-w-0 truncate">
@@ -181,9 +184,6 @@ export const PrListRow = memo(function PrListRow({
           </span>
         </span>
       </span>
-      {isCurrent && (
-        <CheckIcon size={ICON_SIZE.sm} className="mt-1 shrink-0 text-accent" aria-label={t('현재')} />
-      )}
     </button>
   );
 });
