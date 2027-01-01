@@ -295,6 +295,7 @@ export interface ServerOptions {
   port: number;
   cwd: string;
   initialSession: ReviewSession;
+  backgroundPrune?: boolean;
 }
 
 const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024;
@@ -1220,7 +1221,11 @@ export async function startViewerServer(
   const actualPort = typeof addr === 'object' && addr ? addr.port : options.port;
   const url = `http://127.0.0.1:${actualPort}`;
   const pruneExpiredCache = async () => pruneAnalysisCache((await readSettings()).cacheTtlDays);
-  await pruneExpiredCache();
+  if (options.backgroundPrune) {
+    void pruneExpiredCache().catch(() => {});
+  } else {
+    await pruneExpiredCache();
+  }
   const cacheCleanup = setInterval(() => void pruneExpiredCache(), 60 * 60 * 1000);
   cacheCleanup.unref();
 

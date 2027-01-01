@@ -1,4 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
+import { constants as fsConstants } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -88,15 +90,18 @@ export async function detectAvailableCliEngines(): Promise<Array<'agy' | 'claude
   }
   const candidates: Array<'agy' | 'claude' | 'gemini' | 'codex'> = ['agy', 'claude', 'codex', 'gemini'];
   const env = aiCliEnvironment();
-  const locator = process.platform === 'win32' ? 'where' : 'which';
+  const pathDirs = (env.PATH || '').split(delimiter).filter(Boolean);
+  const isWin = process.platform === 'win32';
+  const exts = isWin ? ['', '.exe', '.cmd', '.bat'] : [''];
+  const mode = isWin ? fsConstants.F_OK : fsConstants.X_OK;
   const checks = await Promise.all(
     candidates.map(async (bin) => {
-      try {
-        await execFileAsync(locator, [bin], { env });
-        return bin;
-      } catch {
-        return null;
-      }
+      const probes = pathDirs.flatMap((dir) =>
+        exts.map((ext) =>
+          access(join(dir, `${bin}${ext}`), mode).then(() => true, () => false),
+        ),
+      );
+      return (await Promise.all(probes)).some(Boolean) ? bin : null;
     }),
   );
   const engines = checks.filter((b): b is 'agy' | 'claude' | 'gemini' | 'codex' => b !== null);
