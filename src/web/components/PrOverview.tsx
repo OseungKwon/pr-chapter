@@ -11,7 +11,6 @@ import {
   GitCommitIcon,
   GitMergeIcon,
   LinkExternalIcon,
-  SyncIcon,
 } from '@primer/octicons-react';
 import type {
   PrMetaKind,
@@ -30,7 +29,6 @@ interface PrOverviewProps {
   session: ReviewSession;
   prStatus: PrStatusInfo | null;
   statusLoading: boolean;
-  onRefreshStatus: () => void;
   onStatusChange: (next: PrStatusInfo) => void;
   onStartReview: () => void;
   onOpenPrStatusDialog?: () => void;
@@ -61,7 +59,6 @@ export function PrOverview({
   session,
   prStatus,
   statusLoading,
-  onRefreshStatus,
   onStatusChange,
   onStartReview,
   onOpenPrStatusDialog,
@@ -244,22 +241,6 @@ export function PrOverview({
             {meta.title}
           </h1>
           <div className="flex shrink-0 items-center gap-1">
-            {isGithubPr && (
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                aria-label={t('PR 상태 새로고침')}
-                title={t('새로고침')}
-                disabled={statusLoading}
-                onClick={onRefreshStatus}
-              >
-                <SyncIcon
-                  size={ICON_SIZE.xs}
-                  className={cn(statusLoading && 'animate-[pr-chapter-spin_0.9s_linear_infinite]')}
-                />
-              </Button>
-            )}
             {meta.kind === 'github-pr' && onOpenPrStatusDialog && (
               <Button variant="ghost" onClick={onOpenPrStatusDialog}>
                 <GitMergeIcon size={ICON_SIZE.xs} />

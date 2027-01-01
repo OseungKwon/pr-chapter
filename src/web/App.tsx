@@ -203,6 +203,7 @@ export function App() {
       isAnalyzing: Boolean(stream.analyzingState),
       hasPendingPrUpdate: Boolean(pendingPrUpdate),
       pendingPrUpdateMessage: pendingPrUpdate?.latestMessage,
+      pendingPrCommits: pendingPrUpdate?.newCommits,
       reanalyzeCurrent: () => {
         if (!review.session) return;
         if (review.session.meta.kind === 'github-pr' && review.session.meta.prUrl) {
@@ -408,7 +409,6 @@ export function App() {
                     session={session}
                     prStatus={prStatusState.status}
                     statusLoading={prStatusState.loading}
-                    onRefreshStatus={() => void prStatusState.refresh()}
                     onStatusChange={prStatusState.setStatus}
                     onStartReview={() => {
                       const first = session.groups[0];

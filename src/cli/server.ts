@@ -340,8 +340,7 @@ export async function startViewerServer(
     return status;
   };
 
-  const resolveCwdForSession = async (session: ReviewSession, fallback: string): Promise<string> => {
-    const prUrl = session.meta.prUrl ?? '';
+  const resolveCwdForPrUrl = async (prUrl: string, fallback: string): Promise<string> => {
     const match = prUrl.match(/github\.com\/([^/]+\/[^/]+)\/pull\//i);
     if (match?.[1]) {
       const targetRepo = match[1].toLowerCase();
@@ -351,6 +350,9 @@ export async function startViewerServer(
     }
     return fallback;
   };
+
+  const resolveCwdForSession = async (session: ReviewSession, fallback: string): Promise<string> =>
+    resolveCwdForPrUrl(session.meta.prUrl ?? '', fallback);
 
   const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url ?? '/', `http://127.0.0.1:${options.port}`);
@@ -386,11 +388,23 @@ export async function startViewerServer(
           res.writeHead(204).end();
           return;
         }
-        const latest = parsed.commits?.[parsed.commits.length - 1];
-        const message = latest?.messageHeadline?.trim() || undefined;
+        const commits = (parsed.commits ?? [])
+          .filter((c): c is { oid: string; messageHeadline?: string } => Boolean(c.oid))
+          .map((c) => ({
+            sha: c.oid.trim(),
+            message: c.messageHeadline?.trim() ?? '',
+          }));
+        const prevIdx = commits.findIndex((c) => c.sha === session.headSha);
+        const deltaCommits = prevIdx >= 0 ? commits.slice(prevIdx + 1) : commits.slice(-5);
+        const latest = commits[commits.length - 1];
+        const message = latest?.message || undefined;
         sendJson(res, 200, {
           headSha,
           latestMessage: message,
+          newCommits: deltaCommits.map((c) => ({
+            sha: c.sha.slice(0, 7),
+            message: c.message,
+          })),
         });
       } catch {
         res.writeHead(503).end();
@@ -964,7 +978,13 @@ export async function startViewerServer(
       signal?: AbortSignal,
     ): Promise<ReviewSession> => {
       const analysis = ++latestAnalysis;
-      const cwd = body.source === 'pr' || body.source === 'git' ? activeCwd : currentSessionCwd;
+      const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';
+      const cwd =
+        body.source === 'pr'
+          ? await resolveCwdForPrUrl(prRef, activeCwd)
+          : body.source === 'git'
+            ? activeCwd
+            : currentSessionCwd;
       const next = await buildReanalyzedSession(body, currentSession, cwd, onProgress, signal);
       signal?.throwIfAborted();
       if (analysis === latestAnalysis) {

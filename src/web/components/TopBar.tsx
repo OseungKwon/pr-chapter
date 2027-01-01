@@ -15,6 +15,7 @@ import {
 } from '@primer/octicons-react';
 import { useReviewWorkspace } from '../context/ReviewWorkspaceContext';
 import { Button, cn, ICON_SIZE } from './ui';
+import { Tooltip } from './ui/Tooltip';
 import type { ThemeId } from '../../shared/types';
 
 const THEMES: Array<{ id: ThemeId; label: string; swatch: string }> = [
@@ -37,6 +38,7 @@ export function TopBar() {
     isAnalyzing,
     hasPendingPrUpdate,
     pendingPrUpdateMessage,
+    pendingPrCommits,
     reanalyzeCurrent,
     setTheme: onChangeTheme,
     setViewMode: onChangeViewMode,
@@ -165,35 +167,68 @@ export function TopBar() {
           </Button>
         )}
 
-        <Button
-          variant="ghost"
-          className={cn(
-            'relative px-2',
-            hasPendingPrUpdate
-              ? 'bg-warn-soft text-warn hover:bg-warn-soft hover:text-warn'
-              : 'text-ink-muted hover:text-ink-primary',
-          )}
-          onClick={reanalyzeCurrent}
-          disabled={Boolean(switchingTargetLabel) || isAnalyzing}
-          aria-label={
-            hasPendingPrUpdate
-              ? t('새 커밋이 올라왔어요 · 클릭해 다시 분석')
-              : t('다시 분석')
-          }
-          title={
-            hasPendingPrUpdate
-              ? `${t('새 커밋이 올라왔어요 · 클릭해 다시 분석')}${pendingPrUpdateMessage ? `\n${pendingPrUpdateMessage}` : ''}`
-              : t('다시 분석')
+        <Tooltip
+          side="bottom"
+          align="right"
+          contentClassName={hasPendingPrUpdate ? 'max-w-[340px] px-2.5 py-2' : undefined}
+          label={
+            hasPendingPrUpdate ? (
+              <span className="flex flex-col gap-1.5">
+                <span className="font-semibold text-warn">
+                  {pendingPrCommits && pendingPrCommits.length > 0
+                    ? t('새 커밋 {0}건 · 클릭해 다시 분석', pendingPrCommits.length)
+                    : t('새 커밋이 올라왔어요 · 클릭해 다시 분석')}
+                </span>
+                {pendingPrCommits && pendingPrCommits.length > 0 ? (
+                  <span className="flex flex-col gap-1">
+                    {pendingPrCommits.slice(0, 6).map((c) => (
+                      <span key={c.sha} className="flex items-baseline gap-1.5 text-[11px]">
+                        <span className="shrink-0 font-mono text-ink-faint">{c.sha}</span>
+                        <span className="truncate text-ink-body">{c.message || '(no message)'}</span>
+                      </span>
+                    ))}
+                    {pendingPrCommits.length > 6 && (
+                      <span className="text-[10.5px] text-ink-muted">
+                        {t('외 {0}개', pendingPrCommits.length - 6)}
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  pendingPrUpdateMessage && (
+                    <span className="truncate text-ink-body">{pendingPrUpdateMessage}</span>
+                  )
+                )}
+              </span>
+            ) : (
+              t('다시 분석')
+            )
           }
         >
-          <SyncIcon size={14} className={cn(isAnalyzing && 'animate-spin')} />
-          {hasPendingPrUpdate && (
-            <span
-              aria-hidden="true"
-              className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-warn"
-            />
-          )}
-        </Button>
+          <Button
+            variant="ghost"
+            className={cn(
+              'relative px-2',
+              hasPendingPrUpdate
+                ? 'bg-warn-soft text-warn hover:bg-warn-soft hover:text-warn'
+                : 'text-ink-muted hover:text-ink-primary',
+            )}
+            onClick={reanalyzeCurrent}
+            disabled={Boolean(switchingTargetLabel) || isAnalyzing}
+            aria-label={
+              hasPendingPrUpdate
+                ? t('새 커밋이 올라왔어요 · 클릭해 다시 분석')
+                : t('다시 분석')
+            }
+          >
+            <SyncIcon size={14} className={cn(isAnalyzing && 'animate-spin')} />
+            {hasPendingPrUpdate && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-warn"
+              />
+            )}
+          </Button>
+        </Tooltip>
 
         <Button
           variant="ghost"

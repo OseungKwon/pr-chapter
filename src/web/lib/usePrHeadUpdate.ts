@@ -3,6 +3,11 @@ import type { ReviewSession } from '../../shared/types';
 
 const PR_HEAD_INTERVAL_MS = 45_000;
 
+export interface PendingPrCommit {
+  sha: string;
+  message: string;
+}
+
 export function usePrHeadUpdate(session: ReviewSession | null, analyzing: boolean) {
   const sessionId = session?.id;
   const headSha = session?.headSha;
@@ -11,6 +16,7 @@ export function usePrHeadUpdate(session: ReviewSession | null, analyzing: boolea
     sessionId: string;
     sha: string;
     latestMessage?: string;
+    newCommits?: PendingPrCommit[];
   } | null>(null);
   const [dismissed, setDismissed] = useState<{ sessionId: string; sha: string } | null>(null);
 
@@ -26,9 +32,18 @@ export function usePrHeadUpdate(session: ReviewSession | null, analyzing: boolea
         const params = new URLSearchParams({ session: sessionId });
         const response = await fetch(`/api/pr/head?${params}`, { signal: request.signal });
         if (response.status !== 200) return;
-        const head = await response.json() as { headSha: string; latestMessage?: string };
+        const head = (await response.json()) as {
+          headSha: string;
+          latestMessage?: string;
+          newCommits?: PendingPrCommit[];
+        };
         if (!request.signal.aborted) {
-          setRemote({ sessionId, sha: head.headSha, latestMessage: head.latestMessage });
+          setRemote({
+            sessionId,
+            sha: head.headSha,
+            latestMessage: head.latestMessage,
+            newCommits: head.newCommits,
+          });
         }
       } catch {
         // A failed background check leaves the open review and notification in place.

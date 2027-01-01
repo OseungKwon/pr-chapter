@@ -744,7 +744,7 @@ export async function buildReviewSession(params: {
         });
         const raw = await runCliSubprocess(targetCli, prompt, cwd, {
           model,
-          reasoningEffort,
+          reasoningEffort: 'low',
           aiTimeoutSeconds,
           expectedIds: new Set(shortIdToReal.keys()),
           onProgress,

@@ -2,6 +2,7 @@
   "새 커밋": "New commits",
   "새 커밋이 올라왔어요": "New commits pushed",
   "새 커밋이 올라왔어요 · 클릭해 다시 분석": "New commits pushed · Click to re-analyze",
+  "새 커밋 {0}건 · 클릭해 다시 분석": "{0} new commit(s) · Click to re-analyze",
   "최신 보기": "View latest",
   "다시 분석": "Re-analyze",
   "나중에": "Later",

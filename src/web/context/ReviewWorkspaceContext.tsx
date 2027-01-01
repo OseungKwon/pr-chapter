@@ -6,6 +6,7 @@ import type {
   ViewMode,
 } from '../../shared/types';
 import type { AddCommentPayload } from '../hooks/useInlineComments';
+import type { PendingPrCommit } from '../lib/usePrHeadUpdate';
 
 export type WorkspaceModalId = 'source' | 'settings' | 'palette' | 'submit' | 'prStatus';
 
@@ -34,6 +35,7 @@ export interface ReviewWorkspaceContextValue {
   isAnalyzing: boolean;
   hasPendingPrUpdate: boolean;
   pendingPrUpdateMessage?: string;
+  pendingPrCommits?: PendingPrCommit[];
   reanalyzeCurrent: () => void;
   isMobileViewport: boolean;
   mobileRailOpen: boolean;

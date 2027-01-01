@@ -1,8 +1,8 @@
 import type { DiffHunk, FeatureGroup, Language, PrSourceMeta, ReviewSession } from '../shared/types.js';
 import { computeHunkFingerprint } from './cacheStore.js';
 
-const MAX_INCREMENTAL_HUNKS = 25;
-const MAX_INCREMENTAL_RATIO = 0.35;
+const MAX_INCREMENTAL_HUNKS = 35;
+const MAX_INCREMENTAL_RATIO = 0.55;
 
 export interface IncrementalPlan {
   prevSession: ReviewSession;
