@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightIcon, SyncIcon, UnfoldIcon } from '@primer/octicons-react';
 import type { DiffHunk, ExistingPrComment, InlineCommentDraft } from '../../shared/types';
 import { useLanguage } from '../lib/i18n';
@@ -23,7 +23,7 @@ interface HunkCardProps {
 const CONTEXT_EXPAND_BTN_CLASS =
   'inline-flex h-[30px] w-full cursor-pointer items-center justify-center gap-1.5 border-x-0 border-y border-border-subtle bg-canvas px-3 font-mono text-xs text-ink-muted transition-colors duration-150 ease-[var(--ease-out-expo)] hover:not-disabled:bg-accent-soft hover:not-disabled:text-accent disabled:bg-subtle disabled:text-accent motion-reduce:duration-[1ms]';
 
-export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
+export const HunkCard = memo(function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
   const { t } = useLanguage();
   const {
     session,
@@ -56,6 +56,7 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
   const [expanding, setExpanding] = useState<'up' | 'down' | null>(null);
   const [freshLineKeys, setFreshLineKeys] = useState<Set<string>>(new Set());
   const [activeHint, setActiveHint] = useState<ActiveSymbolHint | null>(null);
+  const [pinnedHint, setPinnedHint] = useState<ActiveSymbolHint | null>(null);
 
   const {
     composerRange,
@@ -87,8 +88,11 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
   );
 
   const { rows: splitRows, unifiedWordDiff } = useMemo(
-    () => buildAlignedSplitRows(hunk.lines),
-    [hunk.lines],
+    () =>
+      collapsed
+        ? { rows: [], unifiedWordDiff: new Map() }
+        : buildAlignedSplitRows(hunk.lines),
+    [hunk.lines, collapsed],
   );
 
   const commentsByKey = useMemo(() => {
@@ -177,7 +181,8 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
     <article
       ref={cardRef}
       className={cn(
-        'group/card overflow-visible rounded-lg border border-border-subtle bg-elevated',
+        'group/card overflow-clip rounded-lg border border-border-subtle bg-elevated',
+        !collapsed && '[content-visibility:auto] [contain-intrinsic-size:auto_320px]',
         dragSelection && 'selecting-lines select-none',
       )}
       id={hunk.id}
@@ -238,6 +243,13 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
               const next = resolveSymbolHintFromMouseOver(e, viewMode);
               if (next) setActiveHint(next);
             }}
+            onClick={(e) => {
+              const next = resolveSymbolHintFromMouseOver(e, viewMode);
+              if (next) {
+                e.stopPropagation();
+                setPinnedHint(next);
+              }
+            }}
             onMouseOut={(e) => {
               const el = (e.target as HTMLElement | null)?.closest('.syn-symbol-hint');
               if (!el) return;
@@ -282,9 +294,15 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
             </button>
           )}
 
-          <HunkSymbolTooltip hint={activeHint} />
+          <HunkSymbolTooltip
+            hint={pinnedHint ?? activeHint}
+            excludeFile={hunk.filePath}
+            repoRoot={session.repoRoot}
+            pinned={pinnedHint !== null}
+            onClose={() => setPinnedHint(null)}
+          />
         </>
       )}
     </article>
   );
-}
+});

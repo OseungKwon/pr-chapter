@@ -165,7 +165,7 @@ export function AnalyzeProgress({
   return (
     <section
       className={cn(
-        'mx-auto max-w-reading rounded-lg border border-border-subtle bg-surface p-4',
+        'mx-auto w-full max-w-reading rounded-lg border border-border-subtle bg-surface p-4',
         mode === 'switch' ? 'mb-5' : 'sticky top-[calc(var(--topbar-height)+8px)] z-[5] mb-4',
       )}
       aria-label={t('분석 진행')}
@@ -198,7 +198,7 @@ export function AnalyzeProgress({
       <div className="mt-3 grid gap-1.5 font-mono text-xs text-ink-muted">
         <div className="flex min-h-4 items-center justify-between gap-2 tabular-nums">
           <span className="truncate">
-            {stage === 'ai' && aiBlocks && !completed
+            {stage === 'ai' && aiBlocks && aiBlocks.total > 0 && !completed
               ? t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
                 Math.floor(100 * aiBlocks.received / aiBlocks.total))
               : `${roundedPercent}%`}

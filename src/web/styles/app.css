@@ -31,6 +31,8 @@
   --color-warn-soft: var(--status-warn-soft);
   --color-danger: var(--status-danger);
   --color-danger-soft: var(--status-danger-soft);
+  --color-merged: var(--status-merged);
+  --color-merged-soft: var(--status-merged-soft);
 
   --color-diff-add: var(--diff-add-bg);
   --color-diff-add-gutter: var(--diff-add-gutter);

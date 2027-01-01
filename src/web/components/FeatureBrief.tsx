@@ -18,7 +18,7 @@ const LAYER_LABELS: Record<HunkLayer, string> = {
   config: '설정',
   types: '타입',
   logic: '핵심 로직',
-  caller: '호출부',
+  caller: '사용처',
   test: '테스트',
   noise: '노이즈',
 };

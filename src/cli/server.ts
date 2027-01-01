@@ -9,6 +9,7 @@ import { CACHE_TTL_DAYS, DEFAULT_CACHE_TTL_DAYS } from '../shared/cacheSettings.
 import type {
   AnalyzeProgressEvent,
   AppSettings,
+  EditorOpenMode,
   EnvironmentInfo,
   Language,
   MergeMethod,
@@ -16,7 +17,65 @@ import type {
   ReviewSession,
   SubmitReviewRequest,
 } from '../shared/types.js';
+import { scanExternalCallers } from './blastRadius.js';
+import { detectPrOverlaps } from './conflictRadar.js';
 import { describeGithubCliError, execGh } from './githubCli.js';
+
+const ENV_CACHE_TTL_MS = 10 * 60 * 1000;
+const repoFullNameCache = new Map<string, { fetchedAt: number; nameWithOwner: string }>();
+let githubUserCache: { fetchedAt: number; login: string } | null = null;
+let detectedEditorsCache: { fetchedAt: number; editors: EditorOpenMode[] } | null = null;
+
+const EDITOR_PROBES: Array<{
+  mode: EditorOpenMode;
+  macApps: string[];
+  bins: string[];
+}> = [
+  { mode: 'cursor-url', macApps: ['Cursor.app'], bins: ['cursor'] },
+  { mode: 'antigravity-url', macApps: ['Antigravity.app'], bins: ['agy', 'antigravity'] },
+  { mode: 'vscode-url', macApps: ['Visual Studio Code.app'], bins: ['code'] },
+  { mode: 'windsurf-url', macApps: ['Windsurf.app'], bins: ['windsurf'] },
+  { mode: 'zed-url', macApps: ['Zed.app'], bins: ['zed'] },
+];
+
+async function pathExists(p: string): Promise<boolean> {
+  try {
+    await fs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function detectInstalledEditors(forceRefresh = false): Promise<EditorOpenMode[]> {
+  if (!forceRefresh && detectedEditorsCache && Date.now() - detectedEditorsCache.fetchedAt < ENV_CACHE_TTL_MS) {
+    return detectedEditorsCache.editors;
+  }
+  const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const homeApps = path.join(os.homedir(), 'Applications');
+
+  const results = await Promise.all(
+    EDITOR_PROBES.map(async (probe) => {
+      if (process.platform === 'darwin') {
+        const appChecks = probe.macApps.flatMap((app) => [
+          pathExists(path.join('/Applications', app)),
+          pathExists(path.join(homeApps, app)),
+        ]);
+        if ((await Promise.all(appChecks)).some(Boolean)) {
+          return probe.mode;
+        }
+      }
+      const binChecks = probe.bins.flatMap((bin) =>
+        pathDirs.map((dir) => pathExists(path.join(dir, bin))),
+      );
+      return (await Promise.all(binChecks)).some(Boolean) ? probe.mode : null;
+    }),
+  );
+  const found = results.filter((mode): mode is EditorOpenMode => mode !== null);
+
+  detectedEditorsCache = { fetchedAt: Date.now(), editors: found };
+  return found;
+}
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
 import { aiCliEnvironment, buildReviewSession, type AnalyzeProgressCallback } from './aiGrouper.js';
@@ -144,6 +203,17 @@ function normalizeSettings(raw: Partial<AppSettings>): AppSettings {
     cacheTtlDays: CACHE_TTL_DAYS.find((days) => days === raw.cacheTtlDays) ?? DEFAULT_CACHE_TTL_DAYS,
     aiTimeoutSeconds:
       raw.aiTimeoutSeconds === 300 || raw.aiTimeoutSeconds === null ? raw.aiTimeoutSeconds : 180,
+    editorOpenMode:
+      raw.editorOpenMode === 'cursor-url' ||
+      raw.editorOpenMode === 'antigravity-url' ||
+      raw.editorOpenMode === 'windsurf-url' ||
+      raw.editorOpenMode === 'zed-url' ||
+      raw.editorOpenMode === 'copy' ||
+      raw.editorOpenMode === 'custom'
+        ? raw.editorOpenMode
+        : 'vscode-url',
+    editorCustomTemplate:
+      typeof raw.editorCustomTemplate === 'string' ? raw.editorCustomTemplate.trim() : '',
   };
 }
 
@@ -225,16 +295,48 @@ export interface ServerOptions {
   port: number;
   cwd: string;
   initialSession: ReviewSession;
+  backgroundPrune?: boolean;
 }
+
+const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024;
 
 async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.length;
+    if (totalBytes > MAX_JSON_BODY_BYTES) {
+      throw new Error('요청 본문이 너무 큽니다.');
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
   if (!raw) return {};
-  return JSON.parse(raw) as Record<string, unknown>;
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('올바른 JSON 객체 요청이 아니에요.');
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function isAllowedHostHeader(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return true;
+  const host = hostHeader.trim().toLowerCase();
+  return /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(host);
+}
+
+function isAllowedOriginHeader(originHeader: string | undefined): boolean {
+  if (!originHeader) return true;
+  try {
+    const parsed = new URL(originHeader);
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]')
+    );
+  } catch {
+    return false;
+  }
 }
 
 function sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
@@ -246,7 +348,7 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown): v
   res.end(body);
 }
 
-async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
+async function fetchEnvironmentInfo(cwd: string, forceRefresh = false): Promise<EnvironmentInfo> {
   const repoName = path.basename(cwd);
   let resolvedCwd = cwd;
   let repoFullName: string | undefined;
@@ -264,32 +366,56 @@ async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
     // keep raw cwd if not a git repo
   }
 
-  try {
-    const { stdout } = await execGh(['repo', 'view', '--json', 'nameWithOwner'], {
-      cwd: resolvedCwd,
-      timeout: 8_000,
-    });
-    const parsed = JSON.parse(stdout) as { nameWithOwner?: string };
-    if (parsed.nameWithOwner?.trim()) repoFullName = parsed.nameWithOwner.trim();
-  } catch {
-    // repo may not have a GitHub remote or gh not logged in
-  }
-
-  try {
-    const { stdout } = await execGh(['api', 'user', '--jq', '.login'], {
-      cwd: resolvedCwd,
-      timeout: 8_000,
-    });
-    const login = stdout.trim();
-    if (login && login !== 'null') {
-      githubUser = login;
-      githubHost = 'github.com';
-    } else {
-      githubError = 'GitHub API 응답에서 계정명을 확인하지 못했어요.';
+  const repoTask = (async () => {
+    const cachedRepo = repoFullNameCache.get(resolvedCwd);
+    if (!forceRefresh && cachedRepo && Date.now() - cachedRepo.fetchedAt < ENV_CACHE_TTL_MS) {
+      repoFullName = cachedRepo.nameWithOwner;
+      return;
     }
-  } catch (err) {
-    githubError = describeGithubCliError(err) ?? 'GitHub API에서 계정 정보를 가져오지 못했어요.';
-  }
+    try {
+      const { stdout } = await execGh(['repo', 'view', '--json', 'nameWithOwner'], {
+        cwd: resolvedCwd,
+        timeout: 8_000,
+      });
+      const parsed = JSON.parse(stdout) as { nameWithOwner?: string };
+      if (parsed.nameWithOwner?.trim()) {
+        repoFullName = parsed.nameWithOwner.trim();
+        repoFullNameCache.set(resolvedCwd, { fetchedAt: Date.now(), nameWithOwner: repoFullName });
+      }
+    } catch {
+      // repo may not have a GitHub remote or gh not logged in
+    }
+  })();
+
+  const userTask = (async () => {
+    if (!forceRefresh && githubUserCache && Date.now() - githubUserCache.fetchedAt < ENV_CACHE_TTL_MS) {
+      githubUser = githubUserCache.login;
+      githubHost = 'github.com';
+      return;
+    }
+    try {
+      const { stdout } = await execGh(['api', 'user', '--jq', '.login'], {
+        cwd: resolvedCwd,
+        timeout: 8_000,
+      });
+      const login = stdout.trim();
+      if (login && login !== 'null') {
+        githubUser = login;
+        githubHost = 'github.com';
+        githubUserCache = { fetchedAt: Date.now(), login };
+      } else {
+        githubError = 'GitHub API 응답에서 계정명을 확인하지 못했어요.';
+      }
+    } catch (err) {
+      githubError = describeGithubCliError(err) ?? 'GitHub API에서 계정 정보를 가져오지 못했어요.';
+    }
+  })();
+
+  const [, , detectedEditors] = await Promise.all([
+    repoTask,
+    userTask,
+    detectInstalledEditors(forceRefresh),
+  ]);
 
   return {
     cwd: resolvedCwd,
@@ -298,6 +424,7 @@ async function fetchEnvironmentInfo(cwd: string): Promise<EnvironmentInfo> {
     githubUser,
     githubHost,
     githubError,
+    detectedEditors,
   };
 }
 
@@ -316,11 +443,42 @@ export async function startViewerServer(
     return status;
   };
 
+  const resolveCwdForPrUrl = async (prUrl: string, fallback: string): Promise<string> => {
+    const match = prUrl.match(/github\.com\/([^/]+\/[^/]+)\/pull\//i);
+    if (match?.[1]) {
+      const targetRepo = match[1].toLowerCase();
+      const repos = await readRecentRepos();
+      const found = repos.find((r) => r.repoFullName?.toLowerCase() === targetRepo);
+      if (found?.cwd) return found.cwd;
+    }
+    return fallback;
+  };
+
+  const resolveCwdForSession = async (session: ReviewSession, fallback: string): Promise<string> =>
+    resolveCwdForPrUrl(session.meta.prUrl ?? '', fallback);
+
   const server = http.createServer(async (req, res) => {
+    try {
+    if (!isAllowedHostHeader(req.headers.host)) {
+      sendJson(res, 403, { error: '허용되지 않은 Host 헤더입니다.' });
+      return;
+    }
+    if (!isAllowedOriginHeader(req.headers.origin) || req.headers['sec-fetch-site'] === 'cross-site') {
+      sendJson(res, 403, { error: '허용되지 않은 Origin 요청입니다.' });
+      return;
+    }
+    if (req.headers.origin && (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE')) {
+      const ct = req.headers['content-type'];
+      if (ct && !ct.toLowerCase().includes('application/json')) {
+        sendJson(res, 415, { error: 'application/json 요청만 허용됩니다.' });
+        return;
+      }
+    }
     const reqUrl = new URL(req.url ?? '/', `http://127.0.0.1:${options.port}`);
 
     if (reqUrl.pathname === '/api/session' && req.method === 'GET') {
-      sendJson(res, 200, currentSession);
+      const resolvedRoot = await resolveCwdForSession(currentSession, currentSessionCwd);
+      sendJson(res, 200, { ...currentSession, repoRoot: resolvedRoot });
       return;
     }
 
@@ -349,11 +507,23 @@ export async function startViewerServer(
           res.writeHead(204).end();
           return;
         }
-        const latest = parsed.commits?.[parsed.commits.length - 1];
-        const message = latest?.messageHeadline?.trim() || undefined;
+        const commits = (parsed.commits ?? [])
+          .filter((c): c is { oid: string; messageHeadline?: string } => Boolean(c.oid))
+          .map((c) => ({
+            sha: c.oid.trim(),
+            message: c.messageHeadline?.trim() ?? '',
+          }));
+        const prevIdx = commits.findIndex((c) => c.sha === session.headSha);
+        const deltaCommits = prevIdx >= 0 ? commits.slice(prevIdx + 1) : commits.slice(-5);
+        const latest = commits[commits.length - 1];
+        const message = latest?.message || undefined;
         sendJson(res, 200, {
           headSha,
           latestMessage: message,
+          newCommits: deltaCommits.map((c) => ({
+            sha: c.sha.slice(0, 7),
+            message: c.message,
+          })),
         });
       } catch {
         res.writeHead(503).end();
@@ -436,7 +606,8 @@ export async function startViewerServer(
     }
 
     if (reqUrl.pathname === '/api/environment' && req.method === 'GET') {
-      const info = await fetchEnvironmentInfo(activeCwd);
+      const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
+      const info = await fetchEnvironmentInfo(activeCwd, forceRefresh);
       sendJson(res, 200, info);
       return;
     }
@@ -468,8 +639,9 @@ export async function startViewerServer(
           });
           return;
         }
-        activeCwd = target;
-        const info = await fetchEnvironmentInfo(activeCwd);
+        const info = await fetchEnvironmentInfo(target);
+        activeCwd = info.cwd;
+        await upsertRecentRepo(info);
         sendJson(res, 200, info);
       } catch (err) {
         sendJson(res, 400, {
@@ -522,8 +694,9 @@ export async function startViewerServer(
           sendJson(res, 400, { error: 'path 파라미터가 필요해요.' });
           return;
         }
+        const targetCwd = await resolveCwdForSession(currentSession, currentSessionCwd);
         const result = await readFileContextLines({
-          cwd: activeCwd,
+          cwd: targetCwd,
           filePath,
           start: Number.isFinite(start) ? start : 1,
           end: Number.isFinite(end) ? end : 20,
@@ -544,7 +717,7 @@ export async function startViewerServer(
           ? `pr-${currentSession.meta.prNumber}`
           : currentSession.meta.headRef ?? currentSession.meta.title;
         const snapshot = await writeSeenSnapshot(
-          options.cwd,
+          currentSessionCwd,
           prKey,
           Object.values(currentSession.hunks),
           currentSession.headSha,
@@ -566,6 +739,52 @@ export async function startViewerServer(
       return;
     }
 
+    if (reqUrl.pathname === '/api/blast-radius' && req.method === 'GET') {
+      const symbol = reqUrl.searchParams.get('symbol')?.trim() ?? '';
+      if (!symbol || symbol.length < 2) {
+        sendJson(res, 400, { error: 'symbol 파라미터가 필요해요.', callers: [] });
+        return;
+      }
+      const excludeFile = reqUrl.searchParams.get('excludeFile')?.trim();
+      const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
+      const targetCwd = requestedCwd
+        ? path.resolve(requestedCwd)
+        : await resolveCwdForSession(currentSession, currentSessionCwd);
+      const exclude = new Set<string>(excludeFile ? [excludeFile] : []);
+      const callers = await scanExternalCallers(symbol, exclude, targetCwd);
+      sendJson(res, 200, { callers });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/prs/overlaps' && req.method === 'GET') {
+      try {
+        const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
+        const targetCwd = requestedCwd
+          ? path.resolve(requestedCwd)
+          : await resolveCwdForSession(currentSession, currentSessionCwd);
+        const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
+        const openCacheKey = `${targetCwd}|all|open`;
+        const cachedOpen = prListCache.get(openCacheKey);
+        const openPrs =
+          !forceRefresh && cachedOpen && Date.now() - cachedOpen.fetchedAt < PR_LIST_CACHE_TTL_MS
+            ? cachedOpen.prs
+            : await listOpenPrs(targetCwd, 'all', 'open').then((prs) => {
+                prListCache.set(openCacheKey, { fetchedAt: Date.now(), prs });
+                return prs;
+              });
+        const overlaps = await detectPrOverlaps(targetCwd, openPrs, forceRefresh);
+        sendJson(res, 200, { overlaps });
+      } catch (err) {
+        sendJson(res, 400, {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'PR 충돌 정보를 불러오지 못했어요.',
+        });
+      }
+      return;
+    }
+
     if (reqUrl.pathname === '/api/prs' && req.method === 'GET') {
       try {
         const rawFilter = reqUrl.searchParams.get('filter');
@@ -578,7 +797,9 @@ export async function startViewerServer(
         const rawState = reqUrl.searchParams.get('state');
         const state = rawState === 'merged' || rawState === 'closed' ? rawState : 'open';
         const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
-        const targetCwd = requestedCwd ? path.resolve(requestedCwd) : activeCwd;
+        const targetCwd = requestedCwd
+        ? path.resolve(requestedCwd)
+        : await resolveCwdForSession(currentSession, currentSessionCwd);
         const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
         const annotateCache = async (items: PrListItem[]): Promise<PrListItem[]> => {
           const { cacheTtlDays } = await readSettings();
@@ -622,7 +843,7 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/pr/threads' && req.method === 'GET') {
       try {
-        const threads = await fetchPrThreads(currentSession, options.cwd);
+        const threads = await fetchPrThreads(currentSession, currentSessionCwd);
         sendJson(res, 200, { threads });
       } catch (err) {
         sendJson(res, 400, {
@@ -641,8 +862,8 @@ export async function startViewerServer(
           sendJson(res, 400, { error: 'threadId와 답글 내용이 필요해요.' });
           return;
         }
-        await replyToPrThread(threadId, text, options.cwd);
-        const threads = await fetchPrThreads(currentSession, options.cwd);
+        await replyToPrThread(threadId, text, currentSessionCwd);
+        const threads = await fetchPrThreads(currentSession, currentSessionCwd);
         sendJson(res, 200, { threads });
       } catch (err) {
         sendJson(res, 400, {
@@ -661,8 +882,8 @@ export async function startViewerServer(
           sendJson(res, 400, { error: 'threadId가 필요해요.' });
           return;
         }
-        await setPrThreadResolved(threadId, resolved, options.cwd);
-        const threads = await fetchPrThreads(currentSession, options.cwd);
+        await setPrThreadResolved(threadId, resolved, currentSessionCwd);
+        const threads = await fetchPrThreads(currentSession, currentSessionCwd);
         sendJson(res, 200, { threads });
       } catch (err) {
         sendJson(res, 400, {
@@ -761,7 +982,7 @@ export async function startViewerServer(
             body: typeof body.body === 'string' ? body.body : '',
             comments: Array.isArray(body.comments) ? body.comments : [],
           },
-          options.cwd,
+          currentSessionCwd,
         );
         sendJson(res, 200, result);
       } catch (err) {
@@ -820,6 +1041,10 @@ export async function startViewerServer(
             prRef,
             expectedHeadSha,
             savedSettings.cacheTtlDays,
+            {
+              language,
+              engine: engine === 'auto' ? undefined : engine === 'none' ? 'heuristic' : engine,
+            },
           );
           if (fastCached) {
             onProgress?.({ stage: 'cache', label: '캐시된 분석 결과를 바로 불러왔어요' });
@@ -885,7 +1110,13 @@ export async function startViewerServer(
       signal?: AbortSignal,
     ): Promise<ReviewSession> => {
       const analysis = ++latestAnalysis;
-      const cwd = body.source === 'pr' || body.source === 'git' ? activeCwd : currentSessionCwd;
+      const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';
+      const cwd =
+        body.source === 'pr'
+          ? await resolveCwdForPrUrl(prRef, activeCwd)
+          : body.source === 'git'
+            ? activeCwd
+            : currentSessionCwd;
       const next = await buildReanalyzedSession(body, currentSession, cwd, onProgress, signal);
       signal?.throwIfAborted();
       if (analysis === latestAnalysis) {
@@ -970,6 +1201,15 @@ export async function startViewerServer(
       res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Web UI bundle not built yet. Run "npm run build" first.');
     }
+    } catch (err) {
+      if (!res.headersSent) {
+        sendJson(res, 500, {
+          error: err instanceof Error ? err.message : '서버 내부 오류가 발생했어요.',
+        });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -981,7 +1221,11 @@ export async function startViewerServer(
   const actualPort = typeof addr === 'object' && addr ? addr.port : options.port;
   const url = `http://127.0.0.1:${actualPort}`;
   const pruneExpiredCache = async () => pruneAnalysisCache((await readSettings()).cacheTtlDays);
-  await pruneExpiredCache();
+  if (options.backgroundPrune) {
+    void pruneExpiredCache().catch(() => {});
+  } else {
+    await pruneExpiredCache();
+  }
   const cacheCleanup = setInterval(() => void pruneExpiredCache(), 60 * 60 * 1000);
   cacheCleanup.unref();
 

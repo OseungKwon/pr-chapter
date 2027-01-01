@@ -12,8 +12,13 @@ const RULES: SignalRule[] = [
     id: 'signature',
     label: '공개 시그니처 변경',
     tone: 'warn',
-    test: (_h, text) =>
-      /\bexport\s+(?:async\s+)?(?:function|class|interface|type)\b/.test(text),
+    test: (h) => {
+      const removedText = h.lines
+        .filter((l) => l.type === 'del')
+        .map((l) => l.content)
+        .join('\n');
+      return /\bexport\s+(?:async\s+)?(?:function|class|interface|type)\b/.test(removedText);
+    },
   },
   {
     id: 'error-handling',

@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 import { PlusIcon } from '@primer/octicons-react';
 import type {
   CommentSide,
@@ -36,7 +36,7 @@ interface SplitDiffTableProps {
   onCancelNewComment: () => void;
 }
 
-export function SplitDiffTable({
+export const SplitDiffTable = memo(function SplitDiffTable({
   hunk,
   symbolNotes,
   splitRows,
@@ -57,33 +57,40 @@ export function SplitDiffTable({
   onCancelNewComment,
 }: SplitDiffTableProps) {
   const { t } = useLanguage();
+  const highlightedRows = useMemo(
+    () =>
+      splitRows.map((row) => ({
+        leftHtml: row.left
+          ? annotateSymbolsInHtml(
+              highlightLineWithMarks(
+                row.left.line.content,
+                hunk.language,
+                row.wordDiff?.delRanges,
+                'diff-word-del',
+              ),
+              symbolNotes,
+            )
+          : '',
+        rightHtml: row.right
+          ? annotateSymbolsInHtml(
+              highlightLineWithMarks(
+                row.right.line.content,
+                hunk.language,
+                row.wordDiff?.addRanges,
+                'diff-word-add',
+              ),
+              symbolNotes,
+            )
+          : '',
+      })),
+    [splitRows, hunk.language, symbolNotes],
+  );
 
   return (
     <table className="diff-table split-table">
       <tbody>
         {splitRows.map((row, idx) => {
-          const leftHtml = row.left
-            ? annotateSymbolsInHtml(
-                highlightLineWithMarks(
-                  row.left.line.content,
-                  hunk.language,
-                  row.wordDiff?.delRanges,
-                  'diff-word-del',
-                ),
-                symbolNotes,
-              )
-            : '';
-          const rightHtml = row.right
-            ? annotateSymbolsInHtml(
-                highlightLineWithMarks(
-                  row.right.line.content,
-                  hunk.language,
-                  row.wordDiff?.addRanges,
-                  'diff-word-add',
-                ),
-                symbolNotes,
-              )
-            : '';
+          const { leftHtml, rightHtml } = highlightedRows[idx];
 
           const leftTarget =
             row.left?.line.type === 'del' &&
@@ -254,4 +261,4 @@ export function SplitDiffTable({
       </tbody>
     </table>
   );
-}
+});

@@ -35,15 +35,35 @@ async function detectRepoName(cwd: string, signal?: AbortSignal): Promise<string
   }
 }
 
+function assertSafePrRef(prRef: string): string {
+  const trimmed = prRef.trim();
+  if (/^#?\d+$/.test(trimmed)) return trimmed.replace(/^#/, '');
+  if (/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+(?:[/?#].*)?$/i.test(trimmed)) {
+    return trimmed;
+  }
+  throw new Error('올바른 GitHub PR 번호 또는 URL이 아니에요.');
+}
+
+function assertSafeGitRef(ref: string | undefined, label: string): string | undefined {
+  if (!ref) return undefined;
+  const trimmed = ref.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('-') || /[\s\0]/.test(trimmed)) {
+    throw new Error(`유효하지 않은 ${label} ref입니다.`);
+  }
+  return trimmed;
+}
+
 export async function loadGithubPrDiff(prRef: string, cwd: string, signal?: AbortSignal): Promise<LoadedDiffSource> {
+  const safePrRef = assertSafePrRef(prRef);
   const repoName = await detectRepoName(cwd, signal);
   const [{ stdout: rawDiff }, { stdout: metaJson }] = await Promise.all([
-    execGh(['pr', 'diff', prRef], { cwd, maxBuffer: 25 * 1024 * 1024, signal }),
+    execGh(['pr', 'diff', safePrRef], { cwd, maxBuffer: 25 * 1024 * 1024, signal }),
     execGh(
       [
         'pr',
         'view',
-        prRef,
+        safePrRef,
         '--json',
         'number,title,body,commits,url,baseRefName,headRefName,headRefOid,author,state',
       ],
@@ -92,6 +112,8 @@ export async function loadLocalGitDiff(
   options: { base?: string; head?: string; staged?: boolean; signal?: AbortSignal } = {},
 ): Promise<LoadedDiffSource> {
   const { signal } = options;
+  const safeBase = assertSafeGitRef(options.base, 'base');
+  const safeHead = assertSafeGitRef(options.head, 'head');
   const repoName = await detectRepoName(cwd, signal);
 
   let currentBranch = 'HEAD';
@@ -105,17 +127,17 @@ export async function loadLocalGitDiff(
   let args: string[];
   let title: string;
   let subtitle: string;
-  let baseRef = options.base;
-  const headRef = options.head ?? currentBranch;
+  let baseRef = safeBase;
+  const headRef = safeHead ?? currentBranch;
 
   if (options.staged) {
     args = ['diff', '--cached', '--unified=3'];
     title = 'Staged changes';
     subtitle = `index ← ${currentBranch}`;
-  } else if (options.base) {
-    args = ['diff', '--unified=3', `${options.base}...${options.head ?? 'HEAD'}`];
-    title = `${options.base}...${headRef}`;
-    subtitle = `${options.base} ← ${headRef}`;
+  } else if (safeBase) {
+    args = ['diff', '--unified=3', `${safeBase}...${safeHead ?? 'HEAD'}`];
+    title = `${safeBase}...${headRef}`;
+    subtitle = `${safeBase} ← ${headRef}`;
   } else {
     // Auto-detect: prefer uncommitted changes if present, else compare against main/master
     const { stdout: workingDiff } = await runCmd('git', ['diff', '--unified=3', 'HEAD'], cwd, signal);
@@ -157,28 +179,25 @@ export async function loadLocalGitDiff(
     }
   }
 
-  const { stdout: rawDiff } = await runCmd('git', args, cwd, signal);
-  let headSha: string | undefined;
-  let commitMessages: string[] | undefined;
-  try {
-    const { stdout: sha } = await runCmd('git', ['rev-parse', options.head ?? 'HEAD'], cwd, signal);
-    headSha = sha.trim() || undefined;
-  } catch {
-    // ignore
-  }
-  try {
-    const logRange = options.base ? `${options.base}..${options.head ?? 'HEAD'}` : '-n';
-    const logArgs = options.base
-      ? ['log', '--oneline', '-n', '15', logRange]
-      : ['log', '--oneline', '-n', '10'];
-    const { stdout: logOut } = await runCmd('git', logArgs, cwd, signal);
-    commitMessages = logOut
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-  } catch {
-    // ignore
-  }
+  const logRange = safeBase ? `${safeBase}..${safeHead ?? 'HEAD'}` : '-n';
+  const logArgs = safeBase
+    ? ['log', '--oneline', '-n', '15', logRange]
+    : ['log', '--oneline', '-n', '10'];
+
+  const [{ stdout: rawDiff }, headSha, commitMessages] = await Promise.all([
+    runCmd('git', args, cwd, signal),
+    runCmd('git', ['rev-parse', safeHead ?? 'HEAD'], cwd, signal)
+      .then(({ stdout }) => stdout.trim() || undefined)
+      .catch(() => undefined),
+    runCmd('git', logArgs, cwd, signal)
+      .then(({ stdout }) =>
+        stdout
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean),
+      )
+      .catch(() => undefined),
+  ]);
   return {
     rawDiff,
     headSha,

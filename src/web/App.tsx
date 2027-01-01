@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppSettings, DiffHunk, ThemeId, ViewMode } from '../shared/types';
 import { useLanguage } from './lib/i18n';
 import { loadSavedTheme, loadViewMode, saveTheme, saveViewMode } from './lib/storage';
@@ -23,15 +23,31 @@ import { FeatureBrief } from './components/FeatureBrief';
 import { HunkCard } from './components/HunkCard';
 import { CollapsibleDrawer } from './components/CollapsibleDrawer';
 import { WorkspaceBanners } from './components/WorkspaceBanners';
-import { SourceDialog } from './components/SourceDialog';
-import { HomeWorkspace } from './components/HomeWorkspace';
-import { SettingsDialog } from './components/SettingsDialog';
-import { CommandPalette } from './components/CommandPalette';
-import { ReviewSubmitDialog } from './components/ReviewSubmitDialog';
-import { PrStatusDialog } from './components/PrStatusDialog';
-import { OVERVIEW_GROUP_ID, PrOverview } from './components/PrOverview';
 import { AnalyzeProgress } from './components/AnalyzeProgress';
 import { AiFallbackBanner } from './components/AiFallbackBanner';
+import { OVERVIEW_GROUP_ID } from './lib/routes';
+
+const HomeWorkspace = lazy(() =>
+  import('./components/HomeWorkspace').then((m) => ({ default: m.HomeWorkspace })),
+);
+const PrOverview = lazy(() =>
+  import('./components/PrOverview').then((m) => ({ default: m.PrOverview })),
+);
+const SourceDialog = lazy(() =>
+  import('./components/SourceDialog').then((m) => ({ default: m.SourceDialog })),
+);
+const SettingsDialog = lazy(() =>
+  import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })),
+);
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
+);
+const ReviewSubmitDialog = lazy(() =>
+  import('./components/ReviewSubmitDialog').then((m) => ({ default: m.ReviewSubmitDialog })),
+);
+const PrStatusDialog = lazy(() =>
+  import('./components/PrStatusDialog').then((m) => ({ default: m.PrStatusDialog })),
+);
 
 export function App() {
   const { t } = useLanguage();
@@ -78,7 +94,11 @@ export function App() {
 
   const isSwitching = stream.analyzingState?.mode === 'switch';
   const switchingTargetLabel = isSwitching ? (stream.analyzingState?.targetLabel ?? null) : null;
-  const { update: prUpdate, dismiss: dismissPrUpdate } = usePrHeadUpdate(
+  const {
+    update: prUpdate,
+    pendingUpdate: pendingPrUpdate,
+    dismiss: dismissPrUpdate,
+  } = usePrHeadUpdate(
     review.session,
     Boolean(stream.analyzingState),
   );
@@ -110,7 +130,7 @@ export function App() {
   }, [review.session, switchingTargetLabel, t]);
 
   useAppShortcuts({
-    enabled: Boolean(review.session) && !isSwitching && !viewport.mobileRailOpen,
+    enabled: Boolean(review.session) && !review.showHome && !isSwitching && !viewport.mobileRailOpen,
     modalOpen: activeModal !== null,
     session: review.session,
     activeGroup: review.activeGroup,
@@ -196,6 +216,27 @@ export function App() {
       toggleCollapseHunk: review.toggleCollapseHunk,
       expandContext: review.expandContext,
       switchingTargetLabel,
+      isAnalyzing: Boolean(stream.analyzingState),
+      hasPendingPrUpdate: Boolean(pendingPrUpdate),
+      pendingPrUpdateMessage: pendingPrUpdate?.latestMessage,
+      pendingPrCommits: pendingPrUpdate?.newCommits,
+      reanalyzeCurrent: () => {
+        if (!review.session) return;
+        if (review.session.meta.kind === 'github-pr' && review.session.meta.prUrl) {
+          void stream.reanalyze({
+            source: 'pr',
+            prRef: review.session.meta.prUrl,
+            refreshLatest: Boolean(pendingPrUpdate),
+            noCache: !pendingPrUpdate,
+          });
+          return;
+        }
+        void stream.reanalyze({
+          source: 'git',
+          base: review.session.meta.baseRef ?? '',
+          noCache: true,
+        });
+      },
       isMobileViewport: viewport.isMobileViewport,
       mobileRailOpen: viewport.mobileRailOpen,
       mobileRailTriggerRef: viewport.mobileRailTriggerRef,
@@ -226,6 +267,9 @@ export function App() {
     inlineComments.updateComment,
     inlineComments.deleteComment,
     switchingTargetLabel,
+    stream.analyzingState,
+    stream.reanalyze,
+    pendingPrUpdate,
     viewport.isMobileViewport,
     viewport.mobileRailOpen,
     viewport.mobileRailTriggerRef,
@@ -248,28 +292,33 @@ export function App() {
     );
   }
 
-  const settingsDialog = review.session ? (
-    <SettingsDialog
-      open={activeModal === 'settings'}
-      session={review.session}
-      settings={env.settings}
-      envInfo={env.envInfo}
-      envLoading={env.envLoading}
-      envError={env.envError}
-      onRefreshEnvironment={env.refreshEnvironment}
-      onClose={() => setActiveModal(null)}
-      onSave={handleSaveSettings}
-    />
-  ) : null;
+  const settingsDialog =
+    review.session && activeModal === 'settings' ? (
+      <Suspense fallback={null}>
+        <SettingsDialog
+          open
+          session={review.session}
+          settings={env.settings}
+          envInfo={env.envInfo}
+          envLoading={env.envLoading}
+          envError={env.envError}
+          onRefreshEnvironment={env.refreshEnvironment}
+          onClose={() => setActiveModal(null)}
+          onSave={handleSaveSettings}
+        />
+      </Suspense>
+    ) : null;
 
   const homeView = (
     <>
-      <HomeWorkspace
-        envInfo={env.envInfo}
-        onOpenSettings={() => setActiveModal('settings')}
-        onChangeCwd={env.changeCwd}
-        onApply={handleOpenFromHome}
-      />
+      <Suspense fallback={null}>
+        <HomeWorkspace
+          envInfo={env.envInfo}
+          onOpenSettings={() => setActiveModal('settings')}
+          onChangeCwd={env.changeCwd}
+          onApply={handleOpenFromHome}
+        />
+      </Suspense>
       {settingsDialog}
     </>
   );
@@ -293,6 +342,78 @@ export function App() {
   const session = review.session;
 
   if (!review.activeGroup || !workspaceValue) {
+    if (stream.analyzingState || stream.analyzeError || stream.cancelledTarget) {
+      return (
+        <div className="grid min-h-screen grid-cols-[var(--rail-width)_minmax(0,1fr)] bg-canvas max-[960px]:grid-cols-1">
+          <aside className="border-r border-border-subtle bg-rail p-4 max-[960px]:hidden" aria-hidden="true">
+            <div className="flex flex-col gap-3">
+              <div className="h-3 w-3/4 rounded-full bg-border-strong/40" />
+              <div className="h-3 w-1/2 rounded-full bg-border-strong/40" />
+              <div className="h-3 w-2/3 rounded-full bg-border-strong/40" />
+            </div>
+          </aside>
+          <div className="flex min-h-screen min-w-0 flex-col bg-canvas">
+            <header className="h-[var(--topbar-height)] border-b border-border-subtle bg-rail" aria-hidden="true" />
+            <main className="flex-1 px-8 pt-6 pb-[72px] max-[960px]:px-3 max-[960px]:pt-4 max-[960px]:pb-12">
+              <div className="mx-auto flex w-full max-w-reading flex-col gap-4">
+                {stream.analyzingState && (
+                  <AnalyzeProgress
+                    key={stream.analyzingState.startedAt}
+                    progress={stream.analyzingState}
+                    onCancel={stream.cancelAnalysis}
+                  />
+                )}
+                {stream.analyzeError && (
+                  <Callout variant="danger" className="flex items-center justify-between gap-3" role="alert">
+                    <span>
+                      {stream.analyzeError.target
+                        ? t('{0} 분석 실패. {1}', stream.analyzeError.target, t(stream.analyzeError.message))
+                        : t(stream.analyzeError.message)}
+                    </span>
+                    <div className="inline-flex shrink-0 items-center gap-3">
+                      <button
+                        type="button"
+                        className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-accent hover:underline"
+                        onClick={stream.retryAnalysis}
+                      >
+                        {t('재시도')}
+                      </button>
+                      <button
+                        type="button"
+                        className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline"
+                        onClick={() => {
+                          stream.setAnalyzeError(null);
+                          review.goHome();
+                        }}
+                      >
+                        {t('홈으로')}
+                      </button>
+                    </div>
+                  </Callout>
+                )}
+                {stream.cancelledTarget && !stream.analyzingState && (
+                  <div className="flex items-center justify-between gap-3 text-sm text-ink-body">
+                    <span role="status">{t('{0} 분석을 취소했어요.', stream.cancelledTarget)}</span>
+                    <button
+                      type="button"
+                      className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline"
+                      onClick={() => {
+                        stream.setCancelledTarget(null);
+                        review.goHome();
+                      }}
+                    >
+                      {t('홈으로')}
+                    </button>
+                  </div>
+                )}
+                {stream.analyzingState && <ReviewPageSkeleton />}
+                {settingsDialog}
+              </div>
+            </main>
+          </div>
+        </div>
+      );
+    }
     return homeView;
   }
 
@@ -344,7 +465,11 @@ export function App() {
             ref={readingScrollRef}
           >
             {stream.analyzingState && (
-              <AnalyzeProgress progress={stream.analyzingState} onCancel={stream.cancelAnalysis} />
+              <AnalyzeProgress
+                key={stream.analyzingState.startedAt}
+                progress={stream.analyzingState}
+                onCancel={stream.cancelAnalysis}
+              />
             )}
 
             {isSwitching ? (
@@ -377,18 +502,20 @@ export function App() {
                 />
 
                 {review.isOverviewActive ? (
-                  <PrOverview
-                    session={session}
-                    prStatus={prStatusState.status}
-                    statusLoading={prStatusState.loading}
-                    onRefreshStatus={() => void prStatusState.refresh()}
-                    onStatusChange={prStatusState.setStatus}
-                    onStartReview={() => {
-                      const first = session.groups[0];
-                      if (first) review.selectGroup(first.id);
-                    }}
-                    onOpenPrStatusDialog={() => setActiveModal('prStatus')}
-                  />
+                  <Suspense fallback={null}>
+                    <PrOverview
+                      key={session.id}
+                      session={session}
+                      prStatus={prStatusState.status}
+                      statusLoading={prStatusState.loading}
+                      onStatusChange={prStatusState.setStatus}
+                      onStartReview={() => {
+                        const first = session.groups[0];
+                        if (first) review.selectGroup(first.id);
+                      }}
+                      onOpenPrStatusDialog={() => setActiveModal('prStatus')}
+                    />
+                  </Suspense>
                 ) : (
                   <>
                     <FeatureBrief
@@ -444,48 +571,65 @@ export function App() {
           </main>
         </div>
 
-        <SourceDialog
-          open={activeModal === 'source'}
-          session={session}
-          envInfo={env.envInfo}
-          onClose={() => setActiveModal(null)}
-          onGoHome={review.goHome}
-          onOpenSettings={() => setActiveModal('settings')}
-          onApply={stream.reanalyze}
-        />
+        {activeModal === 'source' && (
+          <Suspense fallback={null}>
+            <SourceDialog
+              open
+              session={session}
+              envInfo={env.envInfo}
+              onClose={() => setActiveModal(null)}
+              onGoHome={review.goHome}
+              onOpenSettings={() => setActiveModal('settings')}
+              onApply={stream.reanalyze}
+            />
+          </Suspense>
+        )}
 
         {settingsDialog}
 
-        <CommandPalette
-          open={activeModal === 'palette'}
-          session={session}
-          onClose={() => setActiveModal(null)}
-          onSelect={review.selectGroup}
-        />
+        {activeModal === 'palette' && (
+          <Suspense fallback={null}>
+            <CommandPalette
+              open
+              session={session}
+              onClose={() => setActiveModal(null)}
+              onSelect={review.selectGroup}
+            />
+          </Suspense>
+        )}
 
-        <ReviewSubmitDialog
-          open={activeModal === 'submit'}
-          session={session}
-          comments={inlineComments.comments}
-          onClose={() => setActiveModal(null)}
-          onDeleteComment={inlineComments.deleteComment}
-          onJumpToComment={review.jumpToComment}
-          onSubmitted={() => {
-            inlineComments.clearComments();
-            void prStatusState.refresh();
-          }}
-        />
+        {activeModal === 'submit' && (
+          <Suspense fallback={null}>
+            <ReviewSubmitDialog
+              key={session.id}
+              open
+              session={session}
+              comments={inlineComments.comments}
+              onClose={() => setActiveModal(null)}
+              onDeleteComment={inlineComments.deleteComment}
+              onJumpToComment={review.jumpToComment}
+              onSubmitted={() => {
+                inlineComments.clearComments();
+                void prStatusState.refresh();
+              }}
+            />
+          </Suspense>
+        )}
 
-        <PrStatusDialog
-          open={activeModal === 'prStatus'}
-          session={session}
-          status={prStatusState.status}
-          loading={prStatusState.loading}
-          statusError={prStatusState.error}
-          onRefresh={prStatusState.refresh}
-          onStatusChange={prStatusState.setStatus}
-          onClose={() => setActiveModal(null)}
-        />
+        {activeModal === 'prStatus' && (
+          <Suspense fallback={null}>
+            <PrStatusDialog
+              open
+              session={session}
+              status={prStatusState.status}
+              loading={prStatusState.loading}
+              statusError={prStatusState.error}
+              onRefresh={prStatusState.refresh}
+              onStatusChange={prStatusState.setStatus}
+              onClose={() => setActiveModal(null)}
+            />
+          </Suspense>
+        )}
       </div>
     </ReviewWorkspaceProvider>
   );

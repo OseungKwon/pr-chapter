@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DiffLine, HunkLayer, InlineCommentDraft, ReviewSession } from '../../shared/types';
-import { buildSessionPath, parseRoute, syncBrowserUrl } from '../lib/routes';
-import { OVERVIEW_GROUP_ID } from '../components/PrOverview';
+import { buildSessionPath, OVERVIEW_GROUP_ID, parseRoute, syncBrowserUrl } from '../lib/routes';
 
 interface UseReviewSessionOptions {
   onSyncComments: (session: ReviewSession) => void;
@@ -27,6 +26,7 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
       setSelectedLayer('all');
       setTestsOpen(false);
       setDeltaOnly(false);
+      setCollapsedHunks(new Set());
       onSyncComments(next);
     },
     [onSyncComments],
@@ -49,8 +49,10 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
         return;
       }
       setShowHome(false);
-      if (route.kind === 'pr' && route.groupId) {
-        setActiveGroupId(route.groupId);
+      if (route.kind === 'pr') {
+        setActiveGroupId(route.groupId ?? OVERVIEW_GROUP_ID);
+      } else if (route.kind === 'local') {
+        setActiveGroupId(route.groupId ?? '');
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -76,11 +78,14 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
           syncBrowserUrl('/', 'replace');
           return;
         }
-        if (route.kind === 'pr' && route.groupId) {
+        if ((route.kind === 'pr' || route.kind === 'local') && route.groupId) {
           setActiveGroupId(route.groupId);
         }
         syncBrowserUrl(
-          buildSessionPath(data, route.kind === 'pr' ? route.groupId : undefined),
+          buildSessionPath(
+            data,
+            route.kind === 'pr' || route.kind === 'local' ? route.groupId : undefined,
+          ),
           'replace',
         );
       })
@@ -170,44 +175,54 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
         end = start + step - 1;
       }
 
+      const requestSessionId = session.id;
       const qs = new URLSearchParams({
         path: hunk.filePath,
         start: String(start),
         end: String(end),
       });
-      const res = await fetch(`/api/file-context?${qs.toString()}`);
-      if (!res.ok) {
-        onContextError('주변 코드 컨텍스트를 불러오지 못했어요.');
-        return;
-      }
-      const data = (await res.json()) as { lines: DiffLine[]; totalLines: number };
-      if (!data.lines || data.lines.length === 0) return;
+      try {
+        const res = await fetch(`/api/file-context?${qs.toString()}`);
+        if (!res.ok) {
+          onContextError('주변 코드 컨텍스트를 불러오지 못했어요.');
+          return;
+        }
+        const data = (await res.json()) as { lines: DiffLine[]; totalLines: number };
+        if (!data.lines || data.lines.length === 0) return;
 
-      setSession((prev) => {
-        if (!prev) return prev;
-        const target = prev.hunks[hunkId];
-        if (!target) return prev;
-        const nextLines =
-          direction === 'up' ? [...data.lines, ...target.lines] : [...target.lines, ...data.lines];
-        return {
-          ...prev,
-          hunks: {
-            ...prev.hunks,
-            [hunkId]: { ...target, lines: nextLines },
-          },
-        };
-      });
+        setSession((prev) => {
+          if (!prev || prev.id !== requestSessionId) return prev;
+          const target = prev.hunks[hunkId];
+          if (!target || target.filePath !== hunk.filePath) return prev;
+          const nextLines =
+            direction === 'up' ? [...data.lines, ...target.lines] : [...target.lines, ...data.lines];
+          return {
+            ...prev,
+            hunks: {
+              ...prev.hunks,
+              [hunkId]: { ...target, lines: nextLines },
+            },
+          };
+        });
+      } catch {
+        onContextError('주변 코드 컨텍스트를 불러오지 못했어요.');
+      }
     },
     [session, onContextError],
   );
 
   const markDeltaSeen = useCallback(async () => {
-    const res = await fetch('/api/delta/mark-seen', { method: 'POST' });
-    if (!res.ok) return;
-    const next = (await res.json()) as ReviewSession;
-    setSession(next);
-    setDeltaOnly(false);
-  }, []);
+    const requestSessionId = session?.id;
+    try {
+      const res = await fetch('/api/delta/mark-seen', { method: 'POST' });
+      if (!res.ok) return;
+      const next = (await res.json()) as ReviewSession;
+      setSession((prev) => (requestSessionId && prev?.id !== requestSessionId ? prev : next));
+      setDeltaOnly(false);
+    } catch {
+      // ignore network failure
+    }
+  }, [session?.id]);
 
   const jumpToComment = useCallback(
     (comment: InlineCommentDraft) => {
@@ -224,6 +239,15 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
       setSelectedLayer('all');
       if (ownerGroup.testHunkIds.includes(comment.hunkId)) {
         setTestsOpen(true);
+      }
+      setCollapsedHunks((prev) => {
+        if (!prev.has(comment.hunkId)) return prev;
+        const next = new Set(prev);
+        next.delete(comment.hunkId);
+        return next;
+      });
+      if (deltaOnly && !deltaHunkSet.has(comment.hunkId)) {
+        setDeltaOnly(false);
       }
 
       const focusTarget = (attemptsLeft: number) => {
@@ -247,7 +271,7 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
 
       requestAnimationFrame(() => focusTarget(6));
     },
-    [session],
+    [session, deltaOnly, deltaHunkSet],
   );
 
   const goHome = useCallback(() => {

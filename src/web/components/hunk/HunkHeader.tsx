@@ -4,19 +4,18 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
-  GitBranchIcon,
   LinkExternalIcon,
 } from '@primer/octicons-react';
 import type { DiffHunk, HunkLayer } from '../../../shared/types';
 import { useLanguage } from '../../lib/i18n';
-import { highlightLine } from '../../lib/highlight';
+import { buildEditorHref, getEditorLabel, useEditorLinkConfig } from '../../lib/editorLink';
 import { cn } from '../ui';
 
 const LAYER_LABEL: Record<HunkLayer, string> = {
   config: '설정',
   types: '타입',
   logic: '핵심 로직',
-  caller: '호출부',
+  caller: '사용처',
   test: '테스트',
   noise: '노이즈',
 };
@@ -47,11 +46,16 @@ export function HunkHeader({
 }: HunkHeaderProps) {
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
-  const [callersOpen, setCallersOpen] = useState(false);
 
-  const editorHref = repoRoot
-    ? `vscode://file/${repoRoot.replace(/\/+$/, '')}/${hunk.filePath}:${hunk.newStart}`
-    : null;
+  const { mode: editorMode, customTemplate } = useEditorLinkConfig();
+  const editorHref = buildEditorHref(
+    repoRoot,
+    hunk.filePath,
+    hunk.newStart,
+    editorMode,
+    customTemplate,
+  );
+  const editorLabel = getEditorLabel(editorMode, customTemplate);
 
   const handleCopyPath = async () => {
     try {
@@ -67,11 +71,13 @@ export function HunkHeader({
     <>
       <header
         className={cn(
-          'flex min-h-10 items-center justify-between gap-3 bg-surface px-4 max-[960px]:min-h-0 max-[960px]:flex-wrap max-[960px]:gap-2 max-[960px]:px-3 max-[960px]:py-2',
-          collapsed ? 'rounded-lg' : 'rounded-t-lg border-b border-border-subtle',
+          'flex min-h-10 items-center justify-between gap-2 bg-surface px-4',
+          collapsed
+            ? 'rounded-lg'
+            : 'sticky top-[var(--topbar-height)] z-[15] border-b border-border-subtle',
         )}
       >
-        <div className="flex min-w-0 items-center gap-2 font-mono text-sm max-[960px]:flex-auto">
+        <div className="flex min-w-0 flex-1 items-center gap-2 font-mono text-sm">
           {onToggleCollapse ? (
             <button
               type="button"
@@ -108,10 +114,10 @@ export function HunkHeader({
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 max-[960px]:w-full max-[960px]:flex-wrap max-[960px]:justify-start max-[960px]:gap-x-2 max-[960px]:gap-y-1">
+        <div className="flex shrink-0 items-center gap-2">
           <span
             className={cn(
-              'whitespace-nowrap font-mono text-xs font-medium text-ink-muted',
+              'whitespace-nowrap font-mono text-xs font-medium text-ink-muted max-[640px]:hidden',
               LAYER_TEXT_CLASS[hunk.layer],
             )}
           >
@@ -127,28 +133,13 @@ export function HunkHeader({
               {t('새 변경')}
             </span>
           )}
-          {hunk.externalCallers && hunk.externalCallers.length > 0 && (
-            <button
-              type="button"
-              className={cn(
-                'inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-sm border-0 bg-transparent px-1.5 py-0.5 font-mono text-xs text-ink-muted transition-colors duration-120 hover:bg-accent-soft hover:text-accent',
-                callersOpen && 'bg-accent-soft text-accent',
-              )}
-              aria-expanded={callersOpen}
-              onClick={() => setCallersOpen((v) => !v)}
-              title={t('PR에 포함되지 않은 저장소 내 외부 호출부 보기')}
-            >
-              <GitBranchIcon size={12} />
-              <span>{t('외부 호출부 {0}', hunk.externalCallers.length)}</span>
-            </button>
-          )}
           <span className="inline-flex items-center gap-0.5 opacity-[0.72] transition-opacity duration-120 group-hover/card:opacity-100 group-focus-within/card:opacity-100 max-[960px]:ms-auto max-[960px]:opacity-100">
             {editorHref && (
               <a
                 href={editorHref}
                 className={ICON_BTN_CLASS}
-                title={t('VS Code에서 바로 열기')}
-                aria-label={t('VS Code에서 바로 열기')}
+                title={t('{0}에서 바로 열기', editorLabel)}
+                aria-label={t('{0}에서 바로 열기', editorLabel)}
               >
                 <LinkExternalIcon size={13} />
               </a>
@@ -165,55 +156,6 @@ export function HunkHeader({
           </span>
         </div>
       </header>
-
-      {!collapsed && callersOpen && hunk.externalCallers && hunk.externalCallers.length > 0 && (
-        <div
-          className="flex animate-[panel-enter_200ms_cubic-bezier(0.16,1,0.3,1)] flex-col gap-2 border-b border-border bg-subtle px-4 py-3 motion-reduce:duration-[1ms]"
-          aria-label={t('PR 밖 외부 호출부')}
-        >
-          <div className="text-xs font-semibold text-ink-muted">
-            {t('PR에 포함되지 않은 외부 참조 ({0}곳)', hunk.externalCallers.length)}
-          </div>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {hunk.externalCallers.map((ref, idx) => {
-              const refHref = repoRoot
-                ? `vscode://file/${repoRoot.replace(/\/+$/, '')}/${ref.filePath}:${ref.line}`
-                : null;
-              return (
-                <li
-                  key={`${ref.filePath}:${ref.line}:${idx}`}
-                  className="flex flex-col gap-1 rounded-sm border border-border-subtle bg-elevated px-3 py-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 font-mono text-xs text-ink-primary">
-                      <code>
-                        {ref.filePath}:{ref.line}
-                      </code>
-                      <span className="rounded-sm bg-accent-soft px-1.5 py-px text-accent">
-                        {ref.symbol}
-                      </span>
-                    </span>
-                    {refHref && (
-                      <a
-                        href={refHref}
-                        className="inline-flex items-center gap-1 text-xs text-ink-muted no-underline hover:text-accent"
-                      >
-                        {t('열기')} <LinkExternalIcon size={11} />
-                      </a>
-                    )}
-                  </div>
-                  <div
-                    className="overflow-x-auto whitespace-pre font-mono text-sm text-syn-plain"
-                    dangerouslySetInnerHTML={{
-                      __html: highlightLine(ref.preview, hunk.language),
-                    }}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
 
       {!collapsed &&
         (hunk.movedFrom || (hunk.renameSummary && hunk.renameSummary.length > 0)) && (

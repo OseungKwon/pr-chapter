@@ -11,6 +11,7 @@ interface CliArgs {
   pr?: string;
   base?: string;
   head?: string;
+  local: boolean;
   staged: boolean;
   noCache: boolean;
   ai: 'auto' | 'agy' | 'claude' | 'gemini' | 'codex' | 'none';
@@ -21,6 +22,7 @@ interface CliArgs {
 
 function parseArgs(argv: string[]): CliArgs {
   const args: CliArgs = {
+    local: false,
     staged: false,
     noCache: false,
     ai: 'auto',
@@ -32,6 +34,7 @@ function parseArgs(argv: string[]): CliArgs {
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
     if (token === '--help' || token === '-h') args.help = true;
+    else if (token === '--local') args.local = true;
     else if (token === '--staged') args.staged = true;
     else if (token === '--no-cache') args.noCache = true;
     else if (token === '--no-open') args.open = false;
@@ -51,7 +54,8 @@ function parseArgs(argv: string[]): CliArgs {
         args.ai = val;
       }
     } else if (token === '--port' && argv[i + 1]) {
-      args.port = Number.parseInt(argv[++i], 10) || 4173;
+      const parsed = Number.parseInt(argv[++i], 10);
+      args.port = Number.isFinite(parsed) && parsed >= 0 && parsed <= 65535 ? parsed : 4173;
     }
   }
 
@@ -62,7 +66,8 @@ function printHelp(): void {
   console.log(`pr-chapter — 로컬 시맨틱 PR 리뷰 뷰어
 
 사용법:
-  pr-chapter                         현재 git 저장소의 로컬 diff 분석
+  pr-chapter                         홈 화면으로 로컬 서버 즉시 실행
+  pr-chapter --local                 현재 git 저장소의 로컬 diff 바로 분석
   pr-chapter --pr <번호|URL>          gh CLI로 GitHub PR 불러오기
   pr-chapter --base main --head HEAD 특정 브랜치 범위 비교
   pr-chapter --staged                스테이징된 변경 내역만 분석
@@ -147,7 +152,7 @@ async function main(): Promise<void> {
       noCache: args.noCache,
       cacheTtlDays,
     });
-  } else {
+  } else if (args.local || args.base || args.head || args.staged) {
     try {
       const loaded = await loadLocalGitDiff(cwd, {
         base: args.base,
@@ -174,19 +179,26 @@ async function main(): Promise<void> {
       console.log('git 저장소가 아니어서 홈 화면으로 엽니다.');
       session = await createEmptySession(cwd);
     }
+  } else {
+    session = await createEmptySession(cwd);
   }
 
   const { url } = await startViewerServer({
     port: args.port,
     cwd,
     initialSession: session,
+    backgroundPrune: true,
   });
 
   console.log('');
   console.log(`pr-chapter 실행됨: ${url}`);
-  console.log(
-    `  PR: ${session.meta.title} (${session.coverage.mappedHunks}/${session.coverage.totalHunks} hunks 매핑, ${session.engineLabel})`,
-  );
+  if (session.groups.length === 0) {
+    console.log('  홈 화면에서 PR 또는 로컬 git diff를 선택하세요.');
+  } else {
+    console.log(
+      `  PR: ${session.meta.title} (${session.coverage.mappedHunks}/${session.coverage.totalHunks} hunks 매핑, ${session.engineLabel})`,
+    );
+  }
   console.log('  종료하려면 Ctrl+C를 누르세요.');
 
   if (args.open) {

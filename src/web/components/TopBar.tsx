@@ -10,10 +10,12 @@ import {
   RowsIcon,
   SearchIcon,
   SlidersIcon,
+  SyncIcon,
   ThreeBarsIcon,
 } from '@primer/octicons-react';
 import { useReviewWorkspace } from '../context/ReviewWorkspaceContext';
 import { Button, cn, ICON_SIZE } from './ui';
+import { Tooltip } from './ui/Tooltip';
 import type { ThemeId } from '../../shared/types';
 
 const THEMES: Array<{ id: ThemeId; label: string; swatch: string }> = [
@@ -33,6 +35,11 @@ export function TopBar() {
     deltaHunkSet,
     deltaOnly,
     switchingTargetLabel,
+    isAnalyzing,
+    hasPendingPrUpdate,
+    pendingPrUpdateMessage,
+    pendingPrCommits,
+    reanalyzeCurrent,
     setTheme: onChangeTheme,
     setViewMode: onChangeViewMode,
     toggleDeltaOnly: onToggleDeltaOnly,
@@ -160,6 +167,60 @@ export function TopBar() {
           </Button>
         )}
 
+        <Tooltip
+          side="bottom"
+          align="right"
+          contentClassName={hasPendingPrUpdate ? 'max-w-[320px] px-2.5 py-1.5' : undefined}
+          label={
+            hasPendingPrUpdate ? (
+              pendingPrCommits && pendingPrCommits.length > 0 ? (
+                <span className="flex flex-col gap-1">
+                  {pendingPrCommits.slice(0, 6).map((c) => (
+                    <span key={c.sha} className="flex items-baseline gap-1.5 text-[11px]">
+                      <span className="shrink-0 font-mono text-ink-faint">{c.sha}</span>
+                      <span className="truncate text-ink-primary">{c.message || '(no message)'}</span>
+                    </span>
+                  ))}
+                  {pendingPrCommits.length > 6 && (
+                    <span className="text-[10.5px] text-ink-muted">
+                      {t('외 {0}개', pendingPrCommits.length - 6)}
+                    </span>
+                  )}
+                </span>
+              ) : (
+                pendingPrUpdateMessage || t('다시 분석')
+              )
+            ) : (
+              t('다시 분석')
+            )
+          }
+        >
+          <Button
+            variant="ghost"
+            className={cn(
+              'relative px-2',
+              hasPendingPrUpdate
+                ? 'bg-warn-soft text-warn hover:bg-warn-soft hover:text-warn'
+                : 'text-ink-muted hover:text-ink-primary',
+            )}
+            onClick={reanalyzeCurrent}
+            disabled={Boolean(switchingTargetLabel) || isAnalyzing}
+            aria-label={
+              hasPendingPrUpdate
+                ? t('새 커밋이 올라왔어요 · 클릭해 다시 분석')
+                : t('다시 분석')
+            }
+          >
+            <SyncIcon size={14} className={cn(isAnalyzing && 'animate-spin')} />
+            {hasPendingPrUpdate && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-warn"
+              />
+            )}
+          </Button>
+        </Tooltip>
+
         <Button
           variant="ghost"
           className="text-ink-muted hover:text-ink-primary"
@@ -262,13 +323,13 @@ export function TopBar() {
         {!switchingTargetLabel && session.meta.kind === 'github-pr' && (
           <Button
             variant="ghost"
-            className="text-ink-muted hover:text-ink-primary max-[960px]:hidden"
+            className="text-ink-muted hover:text-ink-primary max-[960px]:px-2"
             aria-label={t('PR 상태 및 머지')}
             title={t('PR 상태 · CI 체크 · 머지')}
             onClick={onOpenPrStatusDialog}
           >
             <GitMergeIcon size={14} />
-            <span>{t('PR · 머지')}</span>
+            <span className="max-[960px]:hidden">{t('PR · 머지')}</span>
           </Button>
         )}
 

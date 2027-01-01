@@ -1,4 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
+import { constants as fsConstants } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -76,41 +78,52 @@ export function aiCliEnvironment(): NodeJS.ProcessEnv {
   return { ...env, PATH: searchPath.join(delimiter) };
 }
 
+const CLI_ENGINES_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedCliEngines: {
+  fetchedAt: number;
+  engines: Array<'agy' | 'claude' | 'gemini' | 'codex'>;
+} | null = null;
+
 export async function detectAvailableCliEngines(): Promise<Array<'agy' | 'claude' | 'gemini' | 'codex'>> {
+  if (cachedCliEngines && Date.now() - cachedCliEngines.fetchedAt < CLI_ENGINES_CACHE_TTL_MS) {
+    return cachedCliEngines.engines;
+  }
   const candidates: Array<'agy' | 'claude' | 'gemini' | 'codex'> = ['agy', 'claude', 'codex', 'gemini'];
   const env = aiCliEnvironment();
+  const pathDirs = (env.PATH || '').split(delimiter).filter(Boolean);
+  const isWin = process.platform === 'win32';
+  const exts = isWin ? ['', '.exe', '.cmd', '.bat'] : [''];
+  const mode = isWin ? fsConstants.F_OK : fsConstants.X_OK;
   const checks = await Promise.all(
     candidates.map(async (bin) => {
-      try {
-        await execFileAsync('which', [bin], { env });
-        return bin;
-      } catch {
-        return null;
-      }
+      const probes = pathDirs.flatMap((dir) =>
+        exts.map((ext) =>
+          access(join(dir, `${bin}${ext}`), mode).then(() => true, () => false),
+        ),
+      );
+      return (await Promise.all(probes)).some(Boolean) ? bin : null;
     }),
   );
-  return checks.filter((b): b is 'agy' | 'claude' | 'gemini' | 'codex' => b !== null);
+  const engines = checks.filter((b): b is 'agy' | 'claude' | 'gemini' | 'codex' => b !== null);
+  cachedCliEngines = { fetchedAt: Date.now(), engines };
+  return engines;
 }
 
 function sampleDiffPreview(h: DiffHunk): string {
   const changed = h.lines
     .filter((l) => l.type !== 'context')
-    .map((l) => `${l.type === 'add' ? '+' : '-'}${l.content}`);
+    .map((l) => `${l.type === 'add' ? '+' : '-'}${l.content.slice(0, 140)}`);
 
-  if (changed.length <= 40) {
+  if (changed.length <= 16) {
     return changed.join('\n');
   }
 
-  const head = changed.slice(0, 16);
-  const midStart = Math.floor((changed.length - 12) / 2);
-  const middle = changed.slice(midStart, midStart + 12);
-  const tail = changed.slice(-12);
-  const omitted = changed.length - 40;
+  const head = changed.slice(0, 8);
+  const tail = changed.slice(-8);
+  const omitted = changed.length - 16;
   return [
     ...head,
-    `... (중간 생략: 전체 ${changed.length}줄 중 앞/중간/끝 샘플, 약 ${omitted}줄 생략) ...`,
-    ...middle,
-    '...',
+    `... (${omitted} lines omitted) ...`,
     ...tail,
   ].join('\n');
 }
@@ -127,13 +140,14 @@ function buildPrompt(
   const compact = hunks.map((h, idx) => {
     const shortId = `h${idx + 1}`;
     shortIdToReal.set(shortId, h.id);
+    const symbols = hunkSymbols.get(h.id) ?? [];
     return {
       id: shortId,
       filePath: h.filePath,
       layer: h.layer,
-      isTest: h.isTest,
-      section: h.sectionHeading ?? '',
-      symbols: hunkSymbols.get(h.id) ?? [],
+      ...(h.isTest ? { isTest: true } : {}),
+      ...(h.sectionHeading ? { section: h.sectionHeading } : {}),
+      ...(symbols.length > 0 ? { symbols } : {}),
       diffPreview: sampleDiffPreview(h),
     };
   });
@@ -169,13 +183,14 @@ function buildPrompt(
     '4. 테스트 hunk(isTest: true)는 관련 기능 그룹으로 매핑하면 서버가 자동으로 test 영역으로 분리합니다.',
     '5. symbolNotes에는 입력 hunk의 symbols 중 핵심 함수/타입/인터페이스의 역할을 한 문장으로 적으세요.',
     '6. 반드시 아래 JSON 형식만 출력하고 마크다운 코드펜스나 부가 설명을 붙이지 마세요.',
+    '7. 도구 호출, 파일 읽기, 셸 명령을 실행하지 말고 아래 입력만으로 즉시 JSON을 출력하세요.',
     '{"groups":[{"id":"g1","title":"<title>","summary":"<summary>"}],"fileMap":{"src/example.ts":"g1"},"hunkOverrides":{"h14":"g2"},"symbolNotes":{"handlePaymentWebhook":"<description>"}}',
     '',
     `입력 파일 목록 (${filePaths.length}개):`,
     JSON.stringify(filePaths),
     '',
     `입력 hunk 목록 (${compact.length}개):`,
-    JSON.stringify(compact, null, 2),
+    JSON.stringify(compact),
   ].join('\n');
 
   return { prompt, shortIdToReal };
@@ -235,9 +250,19 @@ function runCliSubprocess(
       args = ['-p', prompt, '-o', 'text'];
       if (model) args.push('-m', model);
     } else {
-      args = ['exec', '-'];
+      args = [
+        'exec',
+        '--ignore-user-config',
+        '--ignore-rules',
+        '--ephemeral',
+        '--no-subagents',
+        '--skip-git-repo-check',
+        '-s',
+        'read-only',
+        '-',
+      ];
       if (model) args.push('-m', model);
-      if (effort) args.push('-c', `model_reasoning_effort=${effort}`);
+      args.push('-c', `model_reasoning_effort=${effort ?? 'low'}`);
     }
 
     const child = spawn(engine, args, {
@@ -264,25 +289,66 @@ function runCliSubprocess(
     let lastEmitAt = 0;
     const observeBlocks =
       onProgress && trackAiBlocks(options.expectedIds, { fileToIds: options.fileToIds });
+    const filterNoisyLogChunk = (streamLabel: 'stdout' | 'stderr', chunk: string): string => {
+      const normalized = chunk.replace(/\r/g, '\n');
+      if (streamLabel !== 'stderr') return normalized.trim();
+      return normalized
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(
+          (line) =>
+            line.length > 0 &&
+            !line.includes('codex_mcp_startup') &&
+            !line.includes('Under-development features enabled') &&
+            !line.includes('rmcp::transport') &&
+            !line.includes('WARNING: proceeding, even though') &&
+            !line.includes('is overriding the built-in skill') &&
+            !line.includes('Ripgrep is not available') &&
+            line !== '--------' &&
+            !line.startsWith('workdir:') &&
+            !line.startsWith('model:') &&
+            !line.startsWith('provider:') &&
+            !line.startsWith('approval:') &&
+            !line.startsWith('sandbox:') &&
+            !line.startsWith('reasoning effort:') &&
+            !line.startsWith('reasoning summaries:') &&
+            !line.startsWith('session id:'),
+        )
+        .join('\n');
+    };
+
     const emitChunk = (streamLabel: 'stdout' | 'stderr', chunk: string) => {
-      receivedBytes += Buffer.byteLength(chunk);
+      if (streamLabel === 'stdout') {
+        receivedBytes += Buffer.byteLength(chunk);
+      }
       if (!onProgress || signal?.aborted) return;
       const aiBlocks = streamLabel === 'stdout' ? observeBlocks?.(chunk) : undefined;
       const now = Date.now();
-      const text = chunk.replace(/\r/g, '\n').trim();
+      const text = filterNoisyLogChunk(streamLabel, chunk);
       const snippet = text.length > 240 ? text.slice(-240) : text;
       if (now - lastEmitAt < 180 && !snippet && !aiBlocks) return;
+      if (!snippet && !aiBlocks && streamLabel === 'stderr') return;
       lastEmitAt = now;
-      onProgress({
-        stage: 'ai',
-        label: '{0} CLI 응답 수신 중',
-        labelValues: [engine],
-        detail: '{0} KB 수신',
-        detailValues: [(receivedBytes / 1024).toFixed(1)],
-        receivedBytes,
-        aiBlocks,
-        logChunk: snippet ? `[${streamLabel}] ${snippet}` : undefined,
-      });
+      if (receivedBytes > 0) {
+        onProgress({
+          stage: 'ai',
+          label: '{0} CLI 응답 수신 중',
+          labelValues: [engine],
+          detail: '{0} KB 수신',
+          detailValues: [(receivedBytes / 1024).toFixed(1)],
+          receivedBytes,
+          aiBlocks,
+          logChunk: snippet ? `[${streamLabel}] ${snippet}` : undefined,
+        });
+      } else {
+        onProgress({
+          stage: 'ai',
+          label: '{0} CLI 분석 중',
+          labelValues: [engine],
+          receivedBytes: 0,
+          logChunk: snippet ? `[${streamLabel}] ${snippet}` : undefined,
+        });
+      }
     };
 
     const timer = aiTimeoutSeconds === null
@@ -636,32 +702,27 @@ export async function buildReviewSession(params: {
     detail: '{0}개 파일 · {1}개 hunk',
     detailValues: [uniqueFiles, hunks.length],
   });
-  const availableCliEngines = await detectAvailableCliEngines();
   const symbolGraph = buildSymbolGraph(hunks);
   const withSymbols = hunks.map((h) => ({
     ...h,
     symbols: symbolGraph.hunkSymbols.get(h.id) ?? h.symbols,
   }));
-  const enrichedHunks = await attachExternalCallers(withSymbols, cwd, signal);
+  const prKey = meta.prNumber ? `pr-${meta.prNumber}` : meta.headRef ?? meta.title;
+  const [availableCliEngines, enrichedHunks, repoRoot, existingComments, prevSeen] =
+    await Promise.all([
+      detectAvailableCliEngines(),
+      attachExternalCallers(withSymbols, cwd, signal),
+      execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd })
+        .then(({ stdout }) => stdout.trim() || undefined)
+        .catch(() => cwd),
+      meta.kind === 'github-pr' && meta.prNumber
+        ? fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal)
+        : Promise.resolve(undefined),
+      readSeenSnapshot(cwd, prKey),
+    ]);
   signal?.throwIfAborted();
   const nonNoiseHunks = enrichedHunks.filter((h) => !h.isNoise);
   const diffHash = computeDiffHash(enrichedHunks);
-
-  let repoRoot: string | undefined;
-  try {
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd });
-    repoRoot = stdout.trim() || undefined;
-  } catch {
-    repoRoot = cwd;
-  }
-
-  const existingComments =
-    meta.kind === 'github-pr' && meta.prNumber
-      ? await fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal)
-      : undefined;
-
-  const prKey = meta.prNumber ? `pr-${meta.prNumber}` : meta.headRef ?? meta.title;
-  const prevSeen = await readSeenSnapshot(cwd, prKey);
   const seenFingerprints = new Set(prevSeen?.hunkFingerprints);
   const delta = prevSeen
     ? {
@@ -744,7 +805,7 @@ export async function buildReviewSession(params: {
         });
         const raw = await runCliSubprocess(targetCli, prompt, cwd, {
           model,
-          reasoningEffort,
+          reasoningEffort: 'low',
           aiTimeoutSeconds,
           expectedIds: new Set(shortIdToReal.keys()),
           onProgress,

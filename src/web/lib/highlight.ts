@@ -40,6 +40,46 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
+const EXT_TO_LANG: Record<string, string> = {
+  ts: 'typescript',
+  tsx: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
+  js: 'javascript',
+  jsx: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  py: 'python',
+  go: 'go',
+  rs: 'rust',
+  java: 'java',
+  kt: 'kotlin',
+  kts: 'kotlin',
+  css: 'css',
+  scss: 'scss',
+  html: 'xml',
+  htm: 'xml',
+  xml: 'xml',
+  svg: 'xml',
+  json: 'json',
+  yml: 'yaml',
+  yaml: 'yaml',
+  sql: 'sql',
+  sh: 'bash',
+  bash: 'bash',
+  zsh: 'bash',
+  md: 'markdown',
+  mdx: 'markdown',
+};
+
+export function detectHighlightLanguage(filePath: string): string {
+  const base = filePath.split('/').pop()?.toLowerCase() ?? '';
+  if (base === 'dockerfile' || base.startsWith('dockerfile.')) return 'dockerfile';
+  const dot = base.lastIndexOf('.');
+  if (dot === -1) return 'plaintext';
+  return EXT_TO_LANG[base.slice(dot + 1)] ?? 'plaintext';
+}
+
 const cache = new Map<string, string>();
 
 export function highlightLine(code: string, language: string): string {
@@ -60,7 +100,11 @@ export function highlightLine(code: string, language: string): string {
   }
 
   if (cache.size > 4000) {
-    cache.clear();
+    let removed = 0;
+    for (const oldKey of cache.keys()) {
+      cache.delete(oldKey);
+      if (++removed >= 1000) break;
+    }
   }
   cache.set(key, html);
   return html;

@@ -1,18 +1,16 @@
+import { memo } from 'react';
 import { useLanguage } from '../lib/i18n';
 import { cn } from '../lib/cn';
 import {
-  CheckCircleIcon,
+  AlertIcon,
   CheckIcon,
-  FileDiffIcon,
-  GitMergeIcon,
-  GitPullRequestClosedIcon,
-  GitPullRequestDraftIcon,
-  GitPullRequestIcon,
   PeopleIcon,
   ZapIcon,
 } from '@primer/octicons-react';
 import type { PrListItem } from '../../shared/types';
+import { PrStateIcon } from './PrStateIcon';
 import { ICON_SIZE } from './ui';
+import { Tooltip } from './ui/Tooltip';
 
 export function formatPrRelativeTime(iso: string): string {
   const ts = Date.parse(iso);
@@ -27,59 +25,7 @@ export function formatPrRelativeTime(iso: string): string {
 }
 
 export function renderPrStateIcon(item: PrListItem) {
-  const upperState = item.state?.toUpperCase();
-  if (upperState === 'MERGED') {
-    return (
-      <GitMergeIcon
-        size={15}
-        className="mt-0.5 shrink-0 text-ink-body"
-        aria-label="Merged"
-      />
-    );
-  }
-  if (upperState === 'CLOSED') {
-    return (
-      <GitPullRequestClosedIcon
-        size={15}
-        className="mt-0.5 shrink-0 text-danger"
-        aria-label="Closed"
-      />
-    );
-  }
-  if (item.isDraft) {
-    return (
-      <GitPullRequestDraftIcon
-        size={15}
-        className="mt-0.5 shrink-0 text-ink-muted"
-        aria-label="Draft"
-      />
-    );
-  }
-  if (item.reviewDecision === 'APPROVED') {
-    return (
-      <CheckCircleIcon
-        size={15}
-        className="mt-0.5 shrink-0 text-success"
-        aria-label="Approved"
-      />
-    );
-  }
-  if (item.reviewDecision === 'CHANGES_REQUESTED') {
-    return (
-      <FileDiffIcon
-        size={15}
-        className="mt-0.5 shrink-0 text-danger"
-        aria-label="Changes requested"
-      />
-    );
-  }
-  return (
-    <GitPullRequestIcon
-      size={15}
-      className="mt-0.5 shrink-0 text-success"
-      aria-label="Open"
-    />
-  );
+  return <PrStateIcon item={item} size={15} className="mt-0.5" />;
 }
 
 interface PrListRowProps {
@@ -91,7 +37,7 @@ interface PrListRowProps {
   onMouseEnter?: () => void;
 }
 
-export function PrListRow({
+export const PrListRow = memo(function PrListRow({
   item,
   isCurrent = false,
   isHighlighted = false,
@@ -123,47 +69,103 @@ export function PrListRow({
               {item.repoFullName}
             </span>
           )}
+          {item.stack && (
+            <Tooltip
+              align="left"
+              label={
+                item.stack.parentPrNumber
+                  ? t(
+                      '스택 PR (부모: #{0}, {1}/{2})',
+                      item.stack.parentPrNumber,
+                      item.stack.depth + 1,
+                      item.stack.chainLength,
+                    )
+                  : t(
+                      '스택 PR (자식: {0})',
+                      item.stack.childPrNumbers.map((n) => `#${n}`).join(', '),
+                    )
+              }
+            >
+              <span className="shrink-0 font-mono text-[11px] font-medium text-ink-faint tabular-nums">
+                {item.stack.depth + 1}/{item.stack.chainLength}
+              </span>
+            </Tooltip>
+          )}
           <span className="truncate text-[13px] font-semibold text-ink-primary">
             #{item.number} {item.title}
           </span>
         </span>
-        <span className="flex items-center justify-between gap-3 font-mono text-xs text-ink-muted">
+        <span className="flex min-h-[18px] items-center justify-between gap-3 font-mono text-xs text-ink-muted">
           <span className="min-w-0 truncate">
             {item.author}
             {item.headRefName ? ` · ${item.headRefName}` : ''}
             {item.isDraft ? ' · Draft' : ''}
           </span>
           <span className="flex shrink-0 items-center gap-2.5 tabular-nums">
+            <span className="flex h-[18px] w-[38px] shrink-0 items-center justify-end">
+              {item.overlaps && item.overlaps.length > 0 && (
+                <Tooltip
+                  align="right"
+                  label={`${t('충돌 가능 PR')}\n${item.overlaps
+                    .map(
+                      (o) =>
+                        `#${o.otherPrNumber} (${o.overlappingFiles.slice(0, 3).join(', ')}${o.overlappingFiles.length > 3 ? ` ${t('외 {0}개', o.overlappingFiles.length - 3)}` : ''})`,
+                    )
+                    .join('\n')}`}
+                >
+                  <span
+                    className={cn(
+                      'inline-flex h-[18px] shrink-0 items-center gap-1 rounded-sm px-1.5 text-[10.5px] leading-none font-medium',
+                      item.overlaps.some((o) => o.severity === 'high')
+                        ? 'bg-danger-soft text-danger'
+                        : 'bg-warn-soft text-warn',
+                    )}
+                  >
+                    <AlertIcon size={11} />
+                    {item.overlaps.length}
+                  </span>
+                </Tooltip>
+              )}
+            </span>
             {item.cacheStatus && (
-              <span
-                title={
+              <Tooltip
+                align="center"
+                label={
                   item.cacheStatus === 'synced'
                     ? t('캐시됨 · 최신')
                     : t('캐시됨 · 새 커밋 있음')
                 }
-                aria-label={
-                  item.cacheStatus === 'synced'
-                    ? t('캐시됨 · 최신')
-                    : t('캐시됨 · 새 커밋 있음')
-                }
-                className={cn(
-                  'inline-flex items-center',
-                  item.cacheStatus === 'synced' ? 'text-success' : 'text-warn',
-                )}
               >
-                <ZapIcon size={12} />
-              </span>
+                <span
+                  aria-label={
+                    item.cacheStatus === 'synced'
+                      ? t('캐시됨 · 최신')
+                      : t('캐시됨 · 새 커밋 있음')
+                  }
+                  className={cn(
+                    'inline-flex w-3.5 shrink-0 items-center justify-center',
+                    item.cacheStatus === 'synced' ? 'text-success' : 'text-warn',
+                  )}
+                >
+                  <ZapIcon size={12} />
+                </span>
+              </Tooltip>
             )}
             {typeof item.reviewerCount === 'number' && item.reviewerCount > 0 && (
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1',
-                  item.approvedCount === item.reviewerCount ? 'text-success' : 'text-ink-muted',
-                )}
+              <Tooltip
+                align="right"
+                label={t('리뷰 승인 {0}/{1}', item.approvedCount ?? 0, item.reviewerCount)}
               >
-                <PeopleIcon size={12} />
-                {item.approvedCount ?? 0}/{item.reviewerCount}
-              </span>
+                <span
+                  className={cn(
+                    'inline-flex min-w-[42px] shrink-0 items-center justify-end gap-1',
+                    item.approvedCount === item.reviewerCount ? 'text-success' : 'text-ink-muted',
+                  )}
+                >
+                  <PeopleIcon size={12} />
+                  {item.approvedCount ?? 0}/{item.reviewerCount}
+                </span>
+              </Tooltip>
             )}
             {typeof item.additions === 'number' && typeof item.deletions === 'number' && (
               <span className="inline-flex items-center gap-1">
@@ -171,7 +173,11 @@ export function PrListRow({
                 <span className="text-danger">-{item.deletions}</span>
               </span>
             )}
-            {relTime && <span>{relTime}</span>}
+            {relTime && (
+              <Tooltip align="right" label={new Date(item.updatedAt).toLocaleString()}>
+                <span className="w-[42px] shrink-0 text-right">{relTime}</span>
+              </Tooltip>
+            )}
           </span>
         </span>
       </span>
@@ -180,4 +186,4 @@ export function PrListRow({
       )}
     </button>
   );
-}
+});

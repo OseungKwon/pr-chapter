@@ -1,7 +1,5 @@
 import type { DiffHunk, RenamePair } from '../shared/types.js';
 
-const IDENT_RE = /[A-Za-z_$][A-Za-z0-9_$]*/g;
-
 const RESERVED_KEYWORDS = new Set([
   'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue',
   'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'false',
@@ -41,10 +39,14 @@ function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
   return union === 0 ? 0 : intersection / union;
 }
 
+const STRING_OR_IDENT_RE =
+  /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|([A-Za-z_$][A-Za-z0-9_$]*)/g;
+
 function tokenizeWithMask(line: string): { skeleton: string; identifiers: string[] } {
   const identifiers: string[] = [];
-  const skeleton = line.replace(IDENT_RE, (word) => {
-    if (RESERVED_KEYWORDS.has(word)) return word;
+  const skeleton = line.replace(STRING_OR_IDENT_RE, (full, strLit: string | undefined, word: string | undefined) => {
+    if (strLit !== undefined) return strLit;
+    if (!word || RESERVED_KEYWORDS.has(word)) return full;
     identifiers.push(word);
     return '$ID';
   });

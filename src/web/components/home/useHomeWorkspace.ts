@@ -6,6 +6,7 @@ import type {
   PrListState,
   RecentRepo,
 } from '../../../shared/types';
+import { buildPrStackMap } from '../../../shared/prStack';
 import { readLocalCache, writeLocalCache } from '../../lib/localCache';
 import { useDelayedLoading } from '../../lib/useDelayedLoading';
 import {
@@ -48,6 +49,7 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
   const [repoBusy, setRepoBusy] = useState(false);
   const [repoError, setRepoError] = useState<string | null>(null);
   const [expandedRepos, setExpandedRepos] = useState<Record<string, boolean>>({});
+  const prefetchedRepoKeysRef = useRef<Set<string>>(new Set());
   const [repoPrs, setRepoPrs] = useState<Record<string, RepoPrEntry>>(() => {
     const saved = readLocalCache<Record<string, PrListItem[]>>(HOME_REPO_PRS_CACHE_KEY, {});
     const hydrated: Record<string, RepoPrEntry> = {};
@@ -69,7 +71,9 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
   const [manualRefreshing, setManualRefreshing] = useState(false);
 
   const isPrSection = section !== 'repos';
-  const activePrKey = isPrSection ? `${section}|${prState}` : '';
+  const activePrKey = isPrSection
+    ? `${section === 'all' ? (envInfo?.cwd ?? '') : ''}|${section}|${prState}`
+    : '';
   const activePrEntry = activePrKey ? prCache[activePrKey] : undefined;
   const prList = activePrEntry?.prs ?? [];
   const prLoading = activePrEntry?.loading ?? false;
@@ -103,11 +107,76 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
         }
         const data = (await res.json()) as { prs?: PrListItem[]; error?: string };
         if (!res.ok) throw new Error(data.error ?? 'PR 목록을 불러오지 못했어요.');
+        const prs = data.prs ?? [];
         setRepoPrs((prev) => {
-          const next = { ...prev, [key]: { loading: false, prs: data.prs ?? [], cached: true } };
-          writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
-          return next;
+          const bridgePrs =
+            state === 'open' ? (prev[repoPrKey(cwd, 'merged')]?.prs ?? []) : [];
+          const stackMap = buildPrStackMap(prs, bridgePrs);
+          const prevOverlaps = new Map(
+            (prev[key]?.prs ?? []).map((p) => [p.number, p.overlaps]),
+          );
+          const mergedPrs = prs.map((p) => {
+            const cachedOverlaps = prevOverlaps.get(p.number);
+            const stack = stackMap.get(p.number);
+            return {
+              ...p,
+              ...(cachedOverlaps && cachedOverlaps.length > 0 ? { overlaps: cachedOverlaps } : {}),
+              ...(stack ? { stack } : {}),
+            };
+          });
+          return { ...prev, [key]: { loading: false, prs: mergedPrs, cached: true } };
         });
+        setExpandedRepos((prev) => {
+          if (prev[cwd] !== undefined) return prev;
+          return { ...prev, [cwd]: prs.length > 0 };
+        });
+        if (state === 'open' && prs.length >= 2) {
+          const mergedKey = repoPrKey(cwd, 'merged');
+          void fetch(`/api/prs?${new URLSearchParams({ filter: 'all', state: 'merged', cwd })}`)
+            .then(async (r) =>
+              r.ok ? (((await r.json()) as { prs?: PrListItem[] }).prs ?? []) : [],
+            )
+            .catch(() => [] as PrListItem[])
+            .then((mergedList) => {
+              if (mergedList.length === 0) return;
+              setRepoPrs((prev) => {
+                const entry = prev[key];
+                if (!entry) return prev;
+                const stackMap = buildPrStackMap(entry.prs, mergedList);
+                const updatedOpen = entry.prs.map((p) => {
+                  const stack = stackMap.get(p.number);
+                  return stack ? { ...p, stack } : { ...p, stack: undefined };
+                });
+                return {
+                  ...prev,
+                  [mergedKey]: prev[mergedKey] ?? { loading: false, prs: mergedList, cached: true },
+                  [key]: { ...entry, prs: updatedOpen },
+                };
+              });
+            });
+
+          void fetch(
+            `/api/prs/overlaps?${new URLSearchParams(forceRefresh ? { cwd, refresh: '1' } : { cwd })}`,
+          )
+            .then(async (r) =>
+              r.ok
+                ? ((await r.json()) as { overlaps?: Record<string, PrListItem['overlaps']> }).overlaps
+                : undefined,
+            )
+            .catch(() => undefined)
+            .then((map) => {
+              if (!map) return;
+              setRepoPrs((prev) => {
+                const entry = prev[key];
+                if (!entry) return prev;
+                const merged = entry.prs.map((p) => {
+                  const list = map[String(p.number)];
+                  return list && list.length > 0 ? { ...p, overlaps: list } : { ...p, overlaps: undefined };
+                });
+                return { ...prev, [key]: { ...entry, prs: merged } };
+              });
+            });
+        }
       } catch (err) {
         setRepoPrs((prev) => ({
           ...prev,
@@ -147,21 +216,51 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
     void loadRepos();
   }, [section, envInfo?.cwd, loadRepos]);
 
+  const repoPrsHydratedRef = useRef(false);
   useEffect(() => {
-    if (!envInfo?.cwd) return;
-    setExpandedRepos((prev) => {
-      if (prev[envInfo.cwd] !== undefined) return prev;
-      return { ...prev, [envInfo.cwd]: true };
-    });
-    if (envInfo.repoFullName && !repoPrs[repoPrKey(envInfo.cwd, prState)]) {
-      void fetchRepoPrs(envInfo.cwd, prState);
+    if (!repoPrsHydratedRef.current) {
+      repoPrsHydratedRef.current = true;
+      return;
     }
-  }, [envInfo?.cwd, envInfo?.repoFullName, prState, fetchRepoPrs, repoPrs]);
+    const timer = window.setTimeout(() => {
+      writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(repoPrs));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [repoPrs]);
+
+  useEffect(() => {
+    if (section !== 'repos' || repos.length === 0) return;
+    const queue = repos.filter((repo) => {
+      if (!repo.repoFullName) return false;
+      const key = repoPrKey(repo.cwd, prState);
+      if (prefetchedRepoKeysRef.current.has(key)) return false;
+      prefetchedRepoKeysRef.current.add(key);
+      return true;
+    });
+    if (queue.length === 0) return;
+
+    let cancelled = false;
+    let cursor = 0;
+    const concurrency = Math.min(3, queue.length);
+    const worker = async () => {
+      while (!cancelled && cursor < queue.length) {
+        const repo = queue[cursor++];
+        if (!repo) break;
+        await fetchRepoPrs(repo.cwd, prState);
+      }
+    };
+    for (let i = 0; i < concurrency; i++) {
+      void worker();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [section, repos, prState, fetchRepoPrs]);
 
   useEffect(() => {
     if (!isPrSection) return;
     let active = true;
-    const key = `${section}|${prState}`;
+    const key = `${section === 'all' ? (envInfo?.cwd ?? '') : ''}|${section}|${prState}`;
     setPrCache((prev) => ({
       ...prev,
       [key]: {
@@ -315,7 +414,12 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
 
   const handleOpenLocalGit = async (cwd: string) => {
     if (envInfo?.cwd !== cwd) {
-      await onChangeCwd(cwd);
+      try {
+        await onChangeCwd(cwd);
+      } catch (err) {
+        setRepoError(err instanceof Error ? err.message : '저장소 경로를 변경하지 못했어요.');
+        return;
+      }
     }
     void onApply({ source: 'git', base: '' });
   };
@@ -382,14 +486,6 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
   const handleChangePrState = (next: PrListState) => {
     if (next === prState) return;
     setPrState(next);
-    if (section === 'repos') {
-      const openCwds = Object.entries(expandedRepos)
-        .filter(([, isOpen]) => isOpen)
-        .map(([cwd]) => cwd);
-      for (const cwd of openCwds) {
-        void fetchRepoPrs(cwd, next);
-      }
-    }
   };
 
   const anyRepoLoading = reposLoading || Object.values(repoPrs).some((state) => state.loading);

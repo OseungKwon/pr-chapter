@@ -36,6 +36,7 @@ export interface ExternalCallerRef {
   filePath: string;
   line: number;
   preview: string;
+  kind?: 'caller' | 'test';
 }
 
 export interface ExistingPrComment {
@@ -184,6 +185,39 @@ export type PrListFilter =
   | 'authored'
   | 'all';
 
+export interface PrOverlapConflict {
+  otherPrNumber: number;
+  otherPrTitle: string;
+  otherPrUrl?: string;
+  overlappingFiles: string[];
+  severity: 'high' | 'medium';
+}
+
+export interface PrStackInfo {
+  parentPrNumber?: number;
+  childPrNumbers: number[];
+  depth: number;
+  chainLength: number;
+}
+
+export interface LinkedPrRef {
+  repoFullName: string;
+  number: number;
+  url: string;
+  relation: 'stack-parent' | 'stack-child' | 'body-mention';
+}
+
+export interface FeedbackCheckItem {
+  threadId: string;
+  filePath: string;
+  line: number;
+  commentAuthor: string;
+  commentBody: string;
+  commentCreatedAt: string;
+  status: 'addressed' | 'unchanged';
+  deltaHunkId?: string;
+}
+
 export interface PrListItem {
   number: number;
   title: string;
@@ -202,6 +236,8 @@ export interface PrListItem {
   reviewerCount?: number;
   headSha?: string;
   cacheStatus?: 'synced' | 'stale';
+  overlaps?: PrOverlapConflict[];
+  stack?: PrStackInfo;
 }
 
 export interface PrThreadComment {
@@ -271,6 +307,15 @@ export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high';
 export type Language = 'en' | 'ko';
 export type AiTimeoutSeconds = 180 | 300 | null;
 
+export type EditorOpenMode =
+  | 'vscode-url'
+  | 'cursor-url'
+  | 'antigravity-url'
+  | 'windsurf-url'
+  | 'zed-url'
+  | 'copy'
+  | 'custom';
+
 export interface AppSettings {
   defaultEngine: 'auto' | CliEngineId | 'none';
   model: string;
@@ -278,6 +323,8 @@ export interface AppSettings {
   aiTimeoutSeconds: AiTimeoutSeconds;
   useCache: boolean;
   cacheTtlDays: CacheTtlDays;
+  editorOpenMode?: EditorOpenMode;
+  editorCustomTemplate?: string;
 }
 
 export type AnalyzeStageId = 'fetch' | 'parse' | 'cache' | 'ai' | 'validate';
@@ -315,4 +362,5 @@ export interface EnvironmentInfo {
   githubUser?: string;
   githubHost?: string;
   githubError?: string;
+  detectedEditors?: EditorOpenMode[];
 }
