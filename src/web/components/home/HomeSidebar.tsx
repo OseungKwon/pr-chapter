@@ -23,6 +23,16 @@ export function HomeSidebar({ section, onSelectSection, onOpenSettings }: HomeSi
           <span className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold tracking-[-0.01em] text-ink-primary">
             pr-chapter
           </span>
+          <button
+            type="button"
+            className="hidden h-[28px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent bg-transparent px-2 text-sm font-medium text-ink-muted transition-colors duration-120 hover:bg-hover hover:text-ink-primary max-[960px]:inline-flex"
+            title={t('저장소 · AI · 단축키 설정')}
+            aria-label={t('설정')}
+            onClick={onOpenSettings}
+          >
+            <GearIcon size={ICON_SIZE.xs} />
+            <span>{t('설정')}</span>
+          </button>
         </div>
       </div>
 
@@ -49,7 +59,7 @@ export function HomeSidebar({ section, onSelectSection, onOpenSettings }: HomeSi
         })}
       </nav>
 
-      <div className="mt-auto border-t border-border-subtle p-2.5 max-[960px]:p-2">
+      <div className="mt-auto border-t border-border-subtle p-2.5 max-[960px]:hidden">
         <button
           type="button"
           className="inline-flex h-[30px] w-full cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent bg-transparent px-2 text-sm font-medium text-ink-muted transition-colors duration-120 hover:bg-hover hover:text-ink-primary"

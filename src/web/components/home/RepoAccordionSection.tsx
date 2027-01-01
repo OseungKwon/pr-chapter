@@ -181,7 +181,10 @@ export function RepoAccordionSection({
                             {repo.repoFullName ?? repo.repoName}
                           </span>
                           {isActive && (
-                            <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10.5px] font-semibold text-ink-primary">
+                            <span
+                              title={t('CLI가 실행 중인 기준 저장소')}
+                              className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10.5px] font-semibold text-ink-primary"
+                            >
                               {t('현재')}
                             </span>
                           )}
@@ -196,13 +199,21 @@ export function RepoAccordionSection({
                             <LinkIcon size={12} />
                           </span>
                         </span>
-                        <span className="truncate font-mono text-xs text-ink-muted">
-                          {repo.cwd}
+                        <span
+                          title={repo.cwd}
+                          className="truncate font-mono text-xs text-ink-muted"
+                        >
+                          {repo.cwd.replace(/^\/Users\/[^/]+/, '~')}
                         </span>
                       </span>
                       <span className="flex w-7 shrink-0 justify-end">
-                        {repo.repoFullName && repoState && !repoState.loading && (
-                          <span className="rounded-full bg-surface px-2 py-0.5 font-mono text-[11px] font-medium text-ink-body tabular-nums">
+                        {repo.repoFullName && repoState && (repoState.cached || !repoState.loading) && (
+                          <span
+                            className={cn(
+                              'rounded-full bg-surface px-2 py-0.5 font-mono text-[11px] font-medium text-ink-body tabular-nums transition-opacity duration-150',
+                              repoState.loading && 'opacity-50',
+                            )}
+                          >
                             {visibleRepoPrs.length}
                           </span>
                         )}
@@ -216,7 +227,12 @@ export function RepoAccordionSection({
                           iconOnly
                           aria-label={t('저장소 제거')}
                           title={t('저장소 제거')}
-                          onClick={() => void onRemoveRepo(repo.cwd)}
+                          onClick={() => {
+                            const label = repo.repoFullName ?? repo.repoName;
+                            if (window.confirm(`'${label}' 저장소를 목록에서 제거할까요?`)) {
+                              void onRemoveRepo(repo.cwd);
+                            }
+                          }}
                         >
                           <TrashIcon size={ICON_SIZE.xs} />
                         </Button>
@@ -273,7 +289,13 @@ export function RepoAccordionSection({
                         ) : visibleRepoPrs.length === 0 ? (
                           <div className="flex items-center gap-2 py-2.5 pr-4 pl-3 text-xs text-ink-muted">
                             <GitPullRequestIcon size={13} className="shrink-0 text-ink-faint" />
-                            <span>{t('조건에 맞는 열린 PR이 없어요.')}</span>
+                            <span>
+                              {prState === 'merged'
+                                ? t('조건에 맞는 머지된 PR이 없어요.')
+                                : prState === 'closed'
+                                  ? t('조건에 맞는 닫힌 PR이 없어요.')
+                                  : t('조건에 맞는 열린 PR이 없어요.')}
+                            </span>
                           </div>
                         ) : (
                           <ul
