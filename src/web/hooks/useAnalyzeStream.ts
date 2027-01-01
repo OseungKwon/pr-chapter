@@ -74,12 +74,14 @@ export function useAnalyzeStream({
       if (payload.source === 'pr') {
         const ref = (payload.prRef ?? '').trim();
         const numMatch = ref.match(/^#?(\d+)$/);
+        const urlMatch = ref.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i);
+        const prNumber = numMatch?.[1] ?? urlMatch?.[2] ?? ref.match(/\/pull\/(\d+)\/?(?:[?#].*)?$/)?.[1];
         const isSamePr =
           session?.meta.kind === 'github-pr' &&
-          numMatch !== null &&
-          String(session.meta.prNumber) === numMatch[1];
+          Boolean(prNumber) &&
+          String(session.meta.prNumber) === prNumber &&
+          (!urlMatch || !session.meta.prUrl || session.meta.prUrl.toLowerCase().includes(`/${urlMatch[1].toLowerCase()}/pull/${prNumber}`));
         mode = isSamePr ? 'reanalyze' : 'switch';
-        const prNumber = numMatch?.[1] ?? ref.match(/\/pull\/(\d+)\/?(?:[?#].*)?$/)?.[1];
         targetLabel = prNumber ? `PR #${prNumber}` : 'GitHub PR';
       } else if (payload.source === 'git') {
         const base = (payload.base ?? '').trim();

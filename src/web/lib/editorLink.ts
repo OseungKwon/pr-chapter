@@ -100,6 +100,13 @@ export function useEditorOpenMode(): EditorOpenMode {
   return useEditorLinkConfig().mode;
 }
 
+function encodeFilePath(fullPath: string): string {
+  return fullPath
+    .split('/')
+    .map((seg, idx) => (idx === 1 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg)))
+    .join('/');
+}
+
 export function buildEditorHref(
   repoRoot: string | undefined,
   filePath: string,
@@ -112,6 +119,7 @@ export function buildEditorHref(
   const normalizedRoot = cleanRoot.startsWith('/') ? cleanRoot : `/${cleanRoot}`;
   const cleanPath = filePath.replace(/^\/+/, '');
   const fullPath = `${normalizedRoot}/${cleanPath}`;
+  const encodedPath = encodeFilePath(fullPath);
 
   if (mode === 'custom') {
     const raw = customTemplate.trim();
@@ -119,17 +127,17 @@ export function buildEditorHref(
     if (raw.includes('://')) {
       const hasPath = raw.includes('{path}');
       const replaced = raw
-        .replace(/\{path\}/g, fullPath)
+        .replace(/\{path\}/g, encodedPath)
         .replace(/\{line\}/g, String(line));
-      return encodeURI(hasPath ? replaced : `${replaced.replace(/\/+$/, '')}${fullPath}:${line}`);
+      return hasPath ? replaced : `${replaced.replace(/\/+$/, '')}${encodedPath}:${line}`;
     }
     const scheme = raw.replace(/:\/\/.*$/, '').replace(/:+$/, '');
     if (!scheme) return null;
-    return encodeURI(`${scheme}://file${fullPath}:${line}`);
+    return `${scheme}://file${encodedPath}:${line}`;
   }
 
   const scheme = SCHEME_BY_MODE[mode] ?? 'vscode';
-  return encodeURI(`${scheme}://file${fullPath}:${line}`);
+  return `${scheme}://file${encodedPath}:${line}`;
 }
 
 export function getEditorLabel(

@@ -57,6 +57,7 @@ export function CollapsibleDrawer({
           open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
         )}
         aria-hidden={!open}
+        inert={!open}
       >
         <div className="min-h-0 overflow-hidden">
           <div className="flex flex-col gap-4 border-t border-border-subtle bg-canvas p-4">

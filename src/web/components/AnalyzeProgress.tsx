@@ -198,7 +198,7 @@ export function AnalyzeProgress({
       <div className="mt-3 grid gap-1.5 font-mono text-xs text-ink-muted">
         <div className="flex min-h-4 items-center justify-between gap-2 tabular-nums">
           <span className="truncate">
-            {stage === 'ai' && aiBlocks && !completed
+            {stage === 'ai' && aiBlocks && aiBlocks.total > 0 && !completed
               ? t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
                 Math.floor(100 * aiBlocks.received / aiBlocks.total))
               : `${roundedPercent}%`}

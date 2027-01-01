@@ -2,7 +2,7 @@ import type { ReviewSession } from '../../shared/types';
 
 export type ParsedRoute =
   | { kind: 'home' }
-  | { kind: 'local' }
+  | { kind: 'local'; groupId?: string }
   | { kind: 'pr'; prRef: string; groupId?: string };
 
 export function parseRoute(pathname: string, search = ''): ParsedRoute {
@@ -25,7 +25,7 @@ export function parseRoute(pathname: string, search = ''): ParsedRoute {
   }
 
   if (pathname === '/local' || pathname === '/local/') {
-    return { kind: 'local' };
+    return { kind: 'local', groupId };
   }
 
   return { kind: 'home' };

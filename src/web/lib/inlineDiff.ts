@@ -276,9 +276,9 @@ export function annotateSymbolsInHtml(
   const re = new RegExp(`\\b(${escapedKeys.join('|')})\\b`, 'g');
 
   return html
-    .split(/(<[^>]+>)/g)
+    .split(/(<[^>]+>|&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z]+);)/g)
     .map((part) => {
-      if (!part || part.startsWith('<')) return part;
+      if (!part || part.startsWith('<') || part.startsWith('&')) return part;
       return part.replace(re, (match) => {
         const note = symbolNotes[match];
         if (!note) return match;

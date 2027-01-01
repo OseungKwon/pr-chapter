@@ -26,31 +26,34 @@ export function usePrStatus(
   const [status, setStatus] = useState<PrStatusInfo | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inFlightRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const lastFetchedAtRef = useRef(0);
   const activeSessionRef = useRef<string | undefined>(undefined);
 
   const fetchStatus = useCallback(
     async (options?: { force?: boolean; silent?: boolean }) => {
-      if (!canCheck || !sessionId || inFlightRef.current) return;
+      if (!canCheck || !sessionId) return;
       const now = Date.now();
       if (!options?.force && now - lastFetchedAtRef.current < FOCUS_THROTTLE_MS) {
         return;
       }
 
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       const targetSession = sessionId;
-      inFlightRef.current = true;
       if (!options?.silent) {
         setLoading(true);
       }
       setError(null);
       try {
-        const res = await fetch('/api/pr/status');
+        const res = await fetch('/api/pr/status', { signal: controller.signal });
         const data = (await res.json()) as PrStatusInfo & { error?: string };
         if (!res.ok) {
           throw new Error(data.error ?? 'PR 상태를 불러오지 못했어요.');
         }
-        if (activeSessionRef.current === targetSession) {
+        if (!controller.signal.aborted && activeSessionRef.current === targetSession) {
           setStatus(data);
           lastFetchedAtRef.current = Date.now();
           if (prUrl || targetSession) {
@@ -58,26 +61,30 @@ export function usePrStatus(
           }
         }
       } catch (err) {
-        if (activeSessionRef.current === targetSession && !options?.silent) {
+        if (!controller.signal.aborted && activeSessionRef.current === targetSession && !options?.silent) {
           setError(err instanceof Error ? err.message : 'PR 상태 조회 실패');
         }
       } finally {
-        inFlightRef.current = false;
-        if (activeSessionRef.current === targetSession) {
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
+        if (!controller.signal.aborted && activeSessionRef.current === targetSession) {
           setLoading(false);
         }
       }
     },
-    [canCheck, sessionId],
+    [canCheck, sessionId, prUrl],
   );
 
   useEffect(() => {
     activeSessionRef.current = sessionId;
     if (!canCheck || !sessionId || analyzing) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setLoading(false);
       if (!canCheck) {
         setStatus(null);
         setError(null);
-        setLoading(false);
       }
       return;
     }
@@ -101,6 +108,8 @@ export function usePrStatus(
     window.addEventListener('focus', onVisibleCheck);
     document.addEventListener('visibilitychange', onVisibleCheck);
     return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
       window.clearInterval(timer);
       window.removeEventListener('focus', onVisibleCheck);
       document.removeEventListener('visibilitychange', onVisibleCheck);

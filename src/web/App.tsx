@@ -114,7 +114,7 @@ export function App() {
   }, [review.session, switchingTargetLabel, t]);
 
   useAppShortcuts({
-    enabled: Boolean(review.session) && !isSwitching && !viewport.mobileRailOpen,
+    enabled: Boolean(review.session) && !review.showHome && !isSwitching && !viewport.mobileRailOpen,
     modalOpen: activeModal !== null,
     session: review.session,
     activeGroup: review.activeGroup,
@@ -321,6 +321,64 @@ export function App() {
   const session = review.session;
 
   if (!review.activeGroup || !workspaceValue) {
+    if (stream.analyzingState || stream.analyzeError || stream.cancelledTarget) {
+      return (
+        <main className="mx-auto flex min-h-screen max-w-reading flex-col gap-4 bg-canvas px-8 pt-6 pb-16 max-[960px]:px-3">
+          {stream.analyzingState && (
+            <AnalyzeProgress
+              key={stream.analyzingState.startedAt}
+              progress={stream.analyzingState}
+              onCancel={stream.cancelAnalysis}
+            />
+          )}
+          {stream.analyzeError && (
+            <Callout variant="danger" className="flex items-center justify-between gap-3" role="alert">
+              <span>
+                {stream.analyzeError.target
+                  ? t('{0} 분석 실패. {1}', stream.analyzeError.target, t(stream.analyzeError.message))
+                  : t(stream.analyzeError.message)}
+              </span>
+              <div className="inline-flex shrink-0 items-center gap-3">
+                <button
+                  type="button"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-accent hover:underline"
+                  onClick={stream.retryAnalysis}
+                >
+                  {t('재시도')}
+                </button>
+                <button
+                  type="button"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline"
+                  onClick={() => {
+                    stream.setAnalyzeError(null);
+                    review.goHome();
+                  }}
+                >
+                  {t('홈으로')}
+                </button>
+              </div>
+            </Callout>
+          )}
+          {stream.cancelledTarget && !stream.analyzingState && (
+            <div className="flex items-center justify-between gap-3 text-sm text-ink-body">
+              <span role="status">{t('{0} 분석을 취소했어요.', stream.cancelledTarget)}</span>
+              <button
+                type="button"
+                className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:underline"
+                onClick={() => {
+                  stream.setCancelledTarget(null);
+                  review.goHome();
+                }}
+              >
+                {t('홈으로')}
+              </button>
+            </div>
+          )}
+          {stream.analyzingState && <ReviewPageSkeleton />}
+          {settingsDialog}
+        </main>
+      );
+    }
     return homeView;
   }
 
@@ -372,7 +430,11 @@ export function App() {
             ref={readingScrollRef}
           >
             {stream.analyzingState && (
-              <AnalyzeProgress progress={stream.analyzingState} onCancel={stream.cancelAnalysis} />
+              <AnalyzeProgress
+                key={stream.analyzingState.startedAt}
+                progress={stream.analyzingState}
+                onCancel={stream.cancelAnalysis}
+              />
             )}
 
             {isSwitching ? (
@@ -406,6 +468,7 @@ export function App() {
 
                 {review.isOverviewActive ? (
                   <PrOverview
+                    key={session.id}
                     session={session}
                     prStatus={prStatusState.status}
                     statusLoading={prStatusState.loading}
@@ -491,6 +554,7 @@ export function App() {
         />
 
         <ReviewSubmitDialog
+          key={session.id}
           open={activeModal === 'submit'}
           session={session}
           comments={inlineComments.comments}

@@ -12,6 +12,7 @@ export interface ActiveSymbolHint {
   note: string;
   lineKey?: string;
   floating: boolean;
+  placeAbove?: boolean;
   x: number;
   y: number;
 }
@@ -44,6 +45,7 @@ export function resolveSymbolHintFromMouseOver(
     note,
     lineKey,
     floating: true,
+    placeAbove,
     x: clampedX,
     y,
   };
@@ -77,6 +79,7 @@ export function HunkSymbolTooltip({
       setCallers(cached);
       return;
     }
+    setCallers(null);
     let active = true;
     const params = new URLSearchParams({ symbol: hint.name });
     if (excludeFile) params.set('excludeFile', excludeFile);
@@ -233,7 +236,9 @@ export function HunkSymbolTooltip({
 
   return (
     <div
-      className="pointer-events-none fixed z-[60] max-w-[340px] animate-[panel-enter_120ms_cubic-bezier(0.16,1,0.3,1)] rounded-md border border-border-strong bg-elevated px-[11px] py-2"
+      className={`pointer-events-none fixed z-[60] max-w-[340px] animate-[panel-enter_120ms_cubic-bezier(0.16,1,0.3,1)] rounded-md border border-border-strong bg-elevated px-[11px] py-2${
+        hint.placeAbove ? ' -translate-y-full' : ''
+      }`}
       style={{ left: `${hint.x}px`, top: `${hint.y}px` }}
       role="tooltip"
     >

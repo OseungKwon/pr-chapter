@@ -71,7 +71,9 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
   const [manualRefreshing, setManualRefreshing] = useState(false);
 
   const isPrSection = section !== 'repos';
-  const activePrKey = isPrSection ? `${section}|${prState}` : '';
+  const activePrKey = isPrSection
+    ? `${section === 'all' ? (envInfo?.cwd ?? '') : ''}|${section}|${prState}`
+    : '';
   const activePrEntry = activePrKey ? prCache[activePrKey] : undefined;
   const prList = activePrEntry?.prs ?? [];
   const prLoading = activePrEntry?.loading ?? false;
@@ -234,7 +236,7 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
   useEffect(() => {
     if (!isPrSection) return;
     let active = true;
-    const key = `${section}|${prState}`;
+    const key = `${section === 'all' ? (envInfo?.cwd ?? '') : ''}|${section}|${prState}`;
     setPrCache((prev) => ({
       ...prev,
       [key]: {
@@ -388,7 +390,12 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
 
   const handleOpenLocalGit = async (cwd: string) => {
     if (envInfo?.cwd !== cwd) {
-      await onChangeCwd(cwd);
+      try {
+        await onChangeCwd(cwd);
+      } catch (err) {
+        setRepoError(err instanceof Error ? err.message : '저장소 경로를 변경하지 못했어요.');
+        return;
+      }
     }
     void onApply({ source: 'git', base: '' });
   };
