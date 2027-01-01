@@ -78,7 +78,11 @@ export function App() {
 
   const isSwitching = stream.analyzingState?.mode === 'switch';
   const switchingTargetLabel = isSwitching ? (stream.analyzingState?.targetLabel ?? null) : null;
-  const { update: prUpdate, dismiss: dismissPrUpdate } = usePrHeadUpdate(
+  const {
+    update: prUpdate,
+    pendingUpdate: pendingPrUpdate,
+    dismiss: dismissPrUpdate,
+  } = usePrHeadUpdate(
     review.session,
     Boolean(stream.analyzingState),
   );
@@ -196,6 +200,26 @@ export function App() {
       toggleCollapseHunk: review.toggleCollapseHunk,
       expandContext: review.expandContext,
       switchingTargetLabel,
+      isAnalyzing: Boolean(stream.analyzingState),
+      hasPendingPrUpdate: Boolean(pendingPrUpdate),
+      pendingPrUpdateMessage: pendingPrUpdate?.latestMessage,
+      reanalyzeCurrent: () => {
+        if (!review.session) return;
+        if (review.session.meta.kind === 'github-pr' && review.session.meta.prUrl) {
+          void stream.reanalyze({
+            source: 'pr',
+            prRef: review.session.meta.prUrl,
+            refreshLatest: Boolean(pendingPrUpdate),
+            noCache: !pendingPrUpdate,
+          });
+          return;
+        }
+        void stream.reanalyze({
+          source: 'git',
+          base: review.session.meta.baseRef ?? '',
+          noCache: true,
+        });
+      },
       isMobileViewport: viewport.isMobileViewport,
       mobileRailOpen: viewport.mobileRailOpen,
       mobileRailTriggerRef: viewport.mobileRailTriggerRef,
@@ -226,6 +250,9 @@ export function App() {
     inlineComments.updateComment,
     inlineComments.deleteComment,
     switchingTargetLabel,
+    stream.analyzingState,
+    stream.reanalyze,
+    pendingPrUpdate,
     viewport.isMobileViewport,
     viewport.mobileRailOpen,
     viewport.mobileRailTriggerRef,

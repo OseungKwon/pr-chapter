@@ -31,6 +31,10 @@ export interface ReviewWorkspaceContextValue {
   toggleCollapseHunk: (hunkId: string) => void;
   expandContext: (hunkId: string, direction: 'up' | 'down') => Promise<void>;
   switchingTargetLabel: string | null;
+  isAnalyzing: boolean;
+  hasPendingPrUpdate: boolean;
+  pendingPrUpdateMessage?: string;
+  reanalyzeCurrent: () => void;
   isMobileViewport: boolean;
   mobileRailOpen: boolean;
   mobileRailTriggerRef: RefObject<HTMLButtonElement | null>;

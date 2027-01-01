@@ -49,10 +49,14 @@ export function usePrHeadUpdate(session: ReviewSession | null, analyzing: boolea
     };
   }, [sessionId, headSha, canCheck, analyzing]);
 
-  const update = remote && canCheck && !analyzing && remote.sessionId === sessionId &&
-    remote.sha !== headSha &&
-    !(remote.sessionId === dismissed?.sessionId && remote.sha === dismissed.sha)
-    ? remote
-    : null;
-  return { update, dismiss: () => setDismissed(update) };
+  const pendingUpdate =
+    remote && canCheck && !analyzing && remote.sessionId === sessionId && remote.sha !== headSha
+      ? remote
+      : null;
+  const update =
+    pendingUpdate &&
+    !(pendingUpdate.sessionId === dismissed?.sessionId && pendingUpdate.sha === dismissed.sha)
+      ? pendingUpdate
+      : null;
+  return { update, pendingUpdate, dismiss: () => setDismissed(update) };
 }

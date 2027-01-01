@@ -10,6 +10,7 @@ import {
   RowsIcon,
   SearchIcon,
   SlidersIcon,
+  SyncIcon,
   ThreeBarsIcon,
 } from '@primer/octicons-react';
 import { useReviewWorkspace } from '../context/ReviewWorkspaceContext';
@@ -33,6 +34,10 @@ export function TopBar() {
     deltaHunkSet,
     deltaOnly,
     switchingTargetLabel,
+    isAnalyzing,
+    hasPendingPrUpdate,
+    pendingPrUpdateMessage,
+    reanalyzeCurrent,
     setTheme: onChangeTheme,
     setViewMode: onChangeViewMode,
     toggleDeltaOnly: onToggleDeltaOnly,
@@ -159,6 +164,36 @@ export function TopBar() {
             <span className="max-[960px]:hidden">{t('새 변경 {0}', deltaCount)}</span>
           </Button>
         )}
+
+        <Button
+          variant="ghost"
+          className={cn(
+            'relative px-2',
+            hasPendingPrUpdate
+              ? 'bg-warn-soft text-warn hover:bg-warn-soft hover:text-warn'
+              : 'text-ink-muted hover:text-ink-primary',
+          )}
+          onClick={reanalyzeCurrent}
+          disabled={Boolean(switchingTargetLabel) || isAnalyzing}
+          aria-label={
+            hasPendingPrUpdate
+              ? t('새 커밋이 올라왔어요 · 클릭해 다시 분석')
+              : t('다시 분석')
+          }
+          title={
+            hasPendingPrUpdate
+              ? `${t('새 커밋이 올라왔어요 · 클릭해 다시 분석')}${pendingPrUpdateMessage ? `\n${pendingPrUpdateMessage}` : ''}`
+              : t('다시 분석')
+          }
+        >
+          <SyncIcon size={14} className={cn(isAnalyzing && 'animate-spin')} />
+          {hasPendingPrUpdate && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-warn"
+            />
+          )}
+        </Button>
 
         <Button
           variant="ghost"
