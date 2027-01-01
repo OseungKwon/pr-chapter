@@ -179,28 +179,25 @@ export async function loadLocalGitDiff(
     }
   }
 
-  const { stdout: rawDiff } = await runCmd('git', args, cwd, signal);
-  let headSha: string | undefined;
-  let commitMessages: string[] | undefined;
-  try {
-    const { stdout: sha } = await runCmd('git', ['rev-parse', safeHead ?? 'HEAD'], cwd, signal);
-    headSha = sha.trim() || undefined;
-  } catch {
-    // ignore
-  }
-  try {
-    const logRange = safeBase ? `${safeBase}..${safeHead ?? 'HEAD'}` : '-n';
-    const logArgs = safeBase
-      ? ['log', '--oneline', '-n', '15', logRange]
-      : ['log', '--oneline', '-n', '10'];
-    const { stdout: logOut } = await runCmd('git', logArgs, cwd, signal);
-    commitMessages = logOut
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-  } catch {
-    // ignore
-  }
+  const logRange = safeBase ? `${safeBase}..${safeHead ?? 'HEAD'}` : '-n';
+  const logArgs = safeBase
+    ? ['log', '--oneline', '-n', '15', logRange]
+    : ['log', '--oneline', '-n', '10'];
+
+  const [{ stdout: rawDiff }, headSha, commitMessages] = await Promise.all([
+    runCmd('git', args, cwd, signal),
+    runCmd('git', ['rev-parse', safeHead ?? 'HEAD'], cwd, signal)
+      .then(({ stdout }) => stdout.trim() || undefined)
+      .catch(() => undefined),
+    runCmd('git', logArgs, cwd, signal)
+      .then(({ stdout }) =>
+        stdout
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean),
+      )
+      .catch(() => undefined),
+  ]);
   return {
     rawDiff,
     headSha,

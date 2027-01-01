@@ -76,20 +76,32 @@ export function aiCliEnvironment(): NodeJS.ProcessEnv {
   return { ...env, PATH: searchPath.join(delimiter) };
 }
 
+const CLI_ENGINES_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedCliEngines: {
+  fetchedAt: number;
+  engines: Array<'agy' | 'claude' | 'gemini' | 'codex'>;
+} | null = null;
+
 export async function detectAvailableCliEngines(): Promise<Array<'agy' | 'claude' | 'gemini' | 'codex'>> {
+  if (cachedCliEngines && Date.now() - cachedCliEngines.fetchedAt < CLI_ENGINES_CACHE_TTL_MS) {
+    return cachedCliEngines.engines;
+  }
   const candidates: Array<'agy' | 'claude' | 'gemini' | 'codex'> = ['agy', 'claude', 'codex', 'gemini'];
   const env = aiCliEnvironment();
+  const locator = process.platform === 'win32' ? 'where' : 'which';
   const checks = await Promise.all(
     candidates.map(async (bin) => {
       try {
-        await execFileAsync('which', [bin], { env });
+        await execFileAsync(locator, [bin], { env });
         return bin;
       } catch {
         return null;
       }
     }),
   );
-  return checks.filter((b): b is 'agy' | 'claude' | 'gemini' | 'codex' => b !== null);
+  const engines = checks.filter((b): b is 'agy' | 'claude' | 'gemini' | 'codex' => b !== null);
+  cachedCliEngines = { fetchedAt: Date.now(), engines };
+  return engines;
 }
 
 function sampleDiffPreview(h: DiffHunk): string {
@@ -636,32 +648,27 @@ export async function buildReviewSession(params: {
     detail: '{0}개 파일 · {1}개 hunk',
     detailValues: [uniqueFiles, hunks.length],
   });
-  const availableCliEngines = await detectAvailableCliEngines();
   const symbolGraph = buildSymbolGraph(hunks);
   const withSymbols = hunks.map((h) => ({
     ...h,
     symbols: symbolGraph.hunkSymbols.get(h.id) ?? h.symbols,
   }));
-  const enrichedHunks = await attachExternalCallers(withSymbols, cwd, signal);
+  const prKey = meta.prNumber ? `pr-${meta.prNumber}` : meta.headRef ?? meta.title;
+  const [availableCliEngines, enrichedHunks, repoRoot, existingComments, prevSeen] =
+    await Promise.all([
+      detectAvailableCliEngines(),
+      attachExternalCallers(withSymbols, cwd, signal),
+      execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd })
+        .then(({ stdout }) => stdout.trim() || undefined)
+        .catch(() => cwd),
+      meta.kind === 'github-pr' && meta.prNumber
+        ? fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal)
+        : Promise.resolve(undefined),
+      readSeenSnapshot(cwd, prKey),
+    ]);
   signal?.throwIfAborted();
   const nonNoiseHunks = enrichedHunks.filter((h) => !h.isNoise);
   const diffHash = computeDiffHash(enrichedHunks);
-
-  let repoRoot: string | undefined;
-  try {
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd });
-    repoRoot = stdout.trim() || undefined;
-  } catch {
-    repoRoot = cwd;
-  }
-
-  const existingComments =
-    meta.kind === 'github-pr' && meta.prNumber
-      ? await fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal)
-      : undefined;
-
-  const prKey = meta.prNumber ? `pr-${meta.prNumber}` : meta.headRef ?? meta.title;
-  const prevSeen = await readSeenSnapshot(cwd, prKey);
   const seenFingerprints = new Set(prevSeen?.hunkFingerprints);
   const delta = prevSeen
     ? {

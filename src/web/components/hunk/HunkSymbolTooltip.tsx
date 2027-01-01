@@ -88,6 +88,10 @@ export function HunkSymbolTooltip({
         r.ok ? (((await r.json()) as { callers?: ExternalCallerRef[] }).callers ?? []) : [],
       )
       .then((list) => {
+        if (callersCache.size >= 200) {
+          const oldestKey = callersCache.keys().next().value;
+          if (oldestKey !== undefined) callersCache.delete(oldestKey);
+        }
         callersCache.set(cacheKey, list);
         if (active) setCallers(list);
       })

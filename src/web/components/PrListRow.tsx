@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useLanguage } from '../lib/i18n';
 import { cn } from '../lib/cn';
 import {
@@ -36,7 +37,7 @@ interface PrListRowProps {
   onMouseEnter?: () => void;
 }
 
-export function PrListRow({
+export const PrListRow = memo(function PrListRow({
   item,
   isCurrent = false,
   isHighlighted = false,
@@ -185,4 +186,4 @@ export function PrListRow({
       )}
     </button>
   );
-}
+});

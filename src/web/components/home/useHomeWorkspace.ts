@@ -124,9 +124,7 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
               ...(stack ? { stack } : {}),
             };
           });
-          const next = { ...prev, [key]: { loading: false, prs: mergedPrs, cached: true } };
-          writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
-          return next;
+          return { ...prev, [key]: { loading: false, prs: mergedPrs, cached: true } };
         });
         setExpandedRepos((prev) => {
           if (prev[cwd] !== undefined) return prev;
@@ -149,13 +147,11 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
                   const stack = stackMap.get(p.number);
                   return stack ? { ...p, stack } : { ...p, stack: undefined };
                 });
-                const next = {
+                return {
                   ...prev,
                   [mergedKey]: prev[mergedKey] ?? { loading: false, prs: mergedList, cached: true },
                   [key]: { ...entry, prs: updatedOpen },
                 };
-                writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
-                return next;
               });
             });
 
@@ -177,9 +173,7 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
                   const list = map[String(p.number)];
                   return list && list.length > 0 ? { ...p, overlaps: list } : { ...p, overlaps: undefined };
                 });
-                const next = { ...prev, [key]: { ...entry, prs: merged } };
-                writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(next));
-                return next;
+                return { ...prev, [key]: { ...entry, prs: merged } };
               });
             });
         }
@@ -222,15 +216,45 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
     void loadRepos();
   }, [section, envInfo?.cwd, loadRepos]);
 
+  const repoPrsHydratedRef = useRef(false);
+  useEffect(() => {
+    if (!repoPrsHydratedRef.current) {
+      repoPrsHydratedRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      writeLocalCache(HOME_REPO_PRS_CACHE_KEY, serializeCachedPrs(repoPrs));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [repoPrs]);
+
   useEffect(() => {
     if (section !== 'repos' || repos.length === 0) return;
-    for (const repo of repos) {
-      if (!repo.repoFullName) continue;
+    const queue = repos.filter((repo) => {
+      if (!repo.repoFullName) return false;
       const key = repoPrKey(repo.cwd, prState);
-      if (prefetchedRepoKeysRef.current.has(key)) continue;
+      if (prefetchedRepoKeysRef.current.has(key)) return false;
       prefetchedRepoKeysRef.current.add(key);
-      void fetchRepoPrs(repo.cwd, prState);
+      return true;
+    });
+    if (queue.length === 0) return;
+
+    let cancelled = false;
+    let cursor = 0;
+    const concurrency = Math.min(3, queue.length);
+    const worker = async () => {
+      while (!cancelled && cursor < queue.length) {
+        const repo = queue[cursor++];
+        if (!repo) break;
+        await fetchRepoPrs(repo.cwd, prState);
+      }
+    };
+    for (let i = 0; i < concurrency; i++) {
+      void worker();
     }
+    return () => {
+      cancelled = true;
+    };
   }, [section, repos, prState, fetchRepoPrs]);
 
   useEffect(() => {

@@ -53,31 +53,25 @@ async function detectInstalledEditors(forceRefresh = false): Promise<EditorOpenM
   }
   const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
   const homeApps = path.join(os.homedir(), 'Applications');
-  const found: EditorOpenMode[] = [];
 
-  for (const probe of EDITOR_PROBES) {
-    let installed = false;
-    if (process.platform === 'darwin') {
-      for (const app of probe.macApps) {
-        if ((await pathExists(path.join('/Applications', app))) || (await pathExists(path.join(homeApps, app)))) {
-          installed = true;
-          break;
+  const results = await Promise.all(
+    EDITOR_PROBES.map(async (probe) => {
+      if (process.platform === 'darwin') {
+        const appChecks = probe.macApps.flatMap((app) => [
+          pathExists(path.join('/Applications', app)),
+          pathExists(path.join(homeApps, app)),
+        ]);
+        if ((await Promise.all(appChecks)).some(Boolean)) {
+          return probe.mode;
         }
       }
-    }
-    if (!installed) {
-      for (const bin of probe.bins) {
-        for (const dir of pathDirs) {
-          if (await pathExists(path.join(dir, bin))) {
-            installed = true;
-            break;
-          }
-        }
-        if (installed) break;
-      }
-    }
-    if (installed) found.push(probe.mode);
-  }
+      const binChecks = probe.bins.flatMap((bin) =>
+        pathDirs.map((dir) => pathExists(path.join(dir, bin))),
+      );
+      return (await Promise.all(binChecks)).some(Boolean) ? probe.mode : null;
+    }),
+  );
+  const found = results.filter((mode): mode is EditorOpenMode => mode !== null);
 
   detectedEditorsCache = { fetchedAt: Date.now(), editors: found };
   return found;
@@ -371,10 +365,12 @@ async function fetchEnvironmentInfo(cwd: string, forceRefresh = false): Promise<
     // keep raw cwd if not a git repo
   }
 
-  const cachedRepo = repoFullNameCache.get(resolvedCwd);
-  if (!forceRefresh && cachedRepo && Date.now() - cachedRepo.fetchedAt < ENV_CACHE_TTL_MS) {
-    repoFullName = cachedRepo.nameWithOwner;
-  } else {
+  const repoTask = (async () => {
+    const cachedRepo = repoFullNameCache.get(resolvedCwd);
+    if (!forceRefresh && cachedRepo && Date.now() - cachedRepo.fetchedAt < ENV_CACHE_TTL_MS) {
+      repoFullName = cachedRepo.nameWithOwner;
+      return;
+    }
     try {
       const { stdout } = await execGh(['repo', 'view', '--json', 'nameWithOwner'], {
         cwd: resolvedCwd,
@@ -388,12 +384,14 @@ async function fetchEnvironmentInfo(cwd: string, forceRefresh = false): Promise<
     } catch {
       // repo may not have a GitHub remote or gh not logged in
     }
-  }
+  })();
 
-  if (!forceRefresh && githubUserCache && Date.now() - githubUserCache.fetchedAt < ENV_CACHE_TTL_MS) {
-    githubUser = githubUserCache.login;
-    githubHost = 'github.com';
-  } else {
+  const userTask = (async () => {
+    if (!forceRefresh && githubUserCache && Date.now() - githubUserCache.fetchedAt < ENV_CACHE_TTL_MS) {
+      githubUser = githubUserCache.login;
+      githubHost = 'github.com';
+      return;
+    }
     try {
       const { stdout } = await execGh(['api', 'user', '--jq', '.login'], {
         cwd: resolvedCwd,
@@ -410,9 +408,13 @@ async function fetchEnvironmentInfo(cwd: string, forceRefresh = false): Promise<
     } catch (err) {
       githubError = describeGithubCliError(err) ?? 'GitHub API에서 계정 정보를 가져오지 못했어요.';
     }
-  }
+  })();
 
-  const detectedEditors = await detectInstalledEditors(forceRefresh);
+  const [, , detectedEditors] = await Promise.all([
+    repoTask,
+    userTask,
+    detectInstalledEditors(forceRefresh),
+  ]);
 
   return {
     cwd: resolvedCwd,

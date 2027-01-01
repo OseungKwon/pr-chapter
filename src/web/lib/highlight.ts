@@ -100,7 +100,11 @@ export function highlightLine(code: string, language: string): string {
   }
 
   if (cache.size > 4000) {
-    cache.clear();
+    let removed = 0;
+    for (const oldKey of cache.keys()) {
+      cache.delete(oldKey);
+      if (++removed >= 1000) break;
+    }
   }
   cache.set(key, html);
   return html;

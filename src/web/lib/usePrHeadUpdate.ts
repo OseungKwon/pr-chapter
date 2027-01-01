@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReviewSession } from '../../shared/types';
 
 const PR_HEAD_INTERVAL_MS = 45_000;
+const FOCUS_THROTTLE_MS = 10_000;
 
 export interface PendingPrCommit {
   sha: string;
@@ -19,14 +20,18 @@ export function usePrHeadUpdate(session: ReviewSession | null, analyzing: boolea
     newCommits?: PendingPrCommit[];
   } | null>(null);
   const [dismissed, setDismissed] = useState<{ sessionId: string; sha: string } | null>(null);
+  const lastCheckedAtRef = useRef(0);
 
   useEffect(() => {
     if (!sessionId || !headSha || !canCheck || analyzing) return;
     const request = new AbortController();
     let checking = false;
 
-    const check = async () => {
+    const check = async (force = false) => {
       if (document.visibilityState !== 'visible' || checking) return;
+      const now = Date.now();
+      if (!force && now - lastCheckedAtRef.current < FOCUS_THROTTLE_MS) return;
+      lastCheckedAtRef.current = now;
       checking = true;
       try {
         const params = new URLSearchParams({ session: sessionId });
@@ -52,15 +57,20 @@ export function usePrHeadUpdate(session: ReviewSession | null, analyzing: boolea
       }
     };
 
-    void check();
-    const timer = window.setInterval(check, PR_HEAD_INTERVAL_MS);
-    window.addEventListener('focus', check);
-    document.addEventListener('visibilitychange', check);
+    const onFocusOrVisible = () => {
+      void check(false);
+    };
+
+    lastCheckedAtRef.current = 0;
+    void check(true);
+    const timer = window.setInterval(() => void check(true), PR_HEAD_INTERVAL_MS);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       request.abort();
       window.clearInterval(timer);
-      window.removeEventListener('focus', check);
-      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, [sessionId, headSha, canCheck, analyzing]);
 

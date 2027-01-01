@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightIcon, SyncIcon, UnfoldIcon } from '@primer/octicons-react';
 import type { DiffHunk, ExistingPrComment, InlineCommentDraft } from '../../shared/types';
 import { useLanguage } from '../lib/i18n';
@@ -23,7 +23,7 @@ interface HunkCardProps {
 const CONTEXT_EXPAND_BTN_CLASS =
   'inline-flex h-[30px] w-full cursor-pointer items-center justify-center gap-1.5 border-x-0 border-y border-border-subtle bg-canvas px-3 font-mono text-xs text-ink-muted transition-colors duration-150 ease-[var(--ease-out-expo)] hover:not-disabled:bg-accent-soft hover:not-disabled:text-accent disabled:bg-subtle disabled:text-accent motion-reduce:duration-[1ms]';
 
-export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
+export const HunkCard = memo(function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
   const { t } = useLanguage();
   const {
     session,
@@ -182,6 +182,7 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
       ref={cardRef}
       className={cn(
         'group/card overflow-clip rounded-lg border border-border-subtle bg-elevated',
+        !collapsed && '[content-visibility:auto] [contain-intrinsic-size:auto_320px]',
         dragSelection && 'selecting-lines select-none',
       )}
       id={hunk.id}
@@ -304,4 +305,4 @@ export function HunkCard({ hunk, collapsible = true }: HunkCardProps) {
       )}
     </article>
   );
-}
+});
