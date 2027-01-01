@@ -116,6 +116,7 @@ export interface PrSourceMeta {
   headRef?: string;
   author?: string;
   repoName: string;
+  staged?: boolean;
   isSynthetic?: boolean;
 }
 
@@ -133,6 +134,7 @@ export interface ReviewSession {
   id: string;
   diffHash: string;
   cached: boolean;
+  analysisPending?: boolean;
   aiFallbackReason?: string;
   headSha?: string;
   repoRoot?: string;
@@ -241,6 +243,12 @@ export interface PrListItem {
   stack?: PrStackInfo;
 }
 
+export interface PrListResponse {
+  prs?: PrListItem[];
+  error?: string;
+  failedRepos?: string[];
+}
+
 export interface PrThreadComment {
   id: string;
   author: string;
@@ -336,7 +344,7 @@ export interface AiBlockProgress {
 }
 
 export interface AnalyzeProgressEvent {
-  type: 'progress' | 'done' | 'error';
+  type: 'progress' | 'diff' | 'done' | 'error';
   stage?: AnalyzeStageId;
   label?: string;
   labelValues?: Array<string | number>;

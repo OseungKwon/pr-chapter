@@ -209,6 +209,7 @@ export async function loadLocalGitDiff(
       baseRef,
       headRef,
       repoName,
+      staged: options.staged || undefined,
     },
   };
 }

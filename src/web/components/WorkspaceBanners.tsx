@@ -77,7 +77,7 @@ export function WorkspaceBanners({
           role="status"
         >
           <span>
-            {t('이전 확인 이후 새로 바뀐 블록 {0}만 보고 있어요.', t('{0}개', deltaCount))}
+            {t('이전 확인 이후 새로 바뀐 구간 {0}만 보고 있어요.', t('{0}개', deltaCount))}
           </span>
           <div className="inline-flex shrink-0 items-center gap-3">
             <button type="button" className={LINK_BTN_MUTED} onClick={showAllDelta}>

@@ -48,7 +48,7 @@ export function FeatureBrief({
   return (
     <section className="px-0.5 pb-2" aria-label={t('기능 요약')}>
       <div className="flex items-baseline justify-between gap-4">
-        <h1 className="m-0 text-xl font-bold leading-[1.3] tracking-[-0.02em] text-ink-primary">
+        <h1 className="m-0 min-w-0 text-xl font-bold leading-[1.3] tracking-[-0.02em] text-ink-primary [overflow-wrap:anywhere]">
           {group.title}
         </h1>
       </div>

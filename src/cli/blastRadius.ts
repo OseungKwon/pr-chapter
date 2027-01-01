@@ -20,12 +20,13 @@ export async function scanExternalCallers(
   excludeFiles: Set<string>,
   cwd: string,
   signal?: AbortSignal,
+  reportError = false,
 ): Promise<ExternalCallerRef[]> {
   try {
     const { stdout } = await execFileAsync(
       'git',
       ['grep', '-n', '-I', '-w', '-F', '--max-count=15', '-e', symbol],
-      { cwd, maxBuffer: 4 * 1024 * 1024, signal },
+      { cwd, maxBuffer: 4 * 1024 * 1024, timeout: 10_000, signal },
     );
     const matches: ExternalCallerRef[] = [];
     for (const rawLine of stdout.split('\n')) {
@@ -49,7 +50,8 @@ export async function scanExternalCallers(
       return a.filePath.localeCompare(b.filePath);
     });
     return matches.slice(0, MAX_CALLERS_PER_HUNK);
-  } catch {
+  } catch (error) {
+    if (reportError && (error as { code?: unknown }).code !== 1) throw error;
     return [];
   }
 }
@@ -67,6 +69,18 @@ function extractExportedSymbols(hunk: DiffHunk): string[] {
     if (m[1] && m[1].length >= 3) found.add(m[1]);
   }
   return Array.from(found);
+}
+
+export function getCallerTargets(hunks: DiffHunk[]): Array<{ symbol: string; filePath: string }> {
+  const targets = new Map<string, { symbol: string; filePath: string }>();
+  for (const hunk of hunks) {
+    if (hunk.isNoise || hunk.isTest) continue;
+    for (const symbol of extractExportedSymbols(hunk)) {
+      targets.set(JSON.stringify([symbol, hunk.filePath]), { symbol, filePath: hunk.filePath });
+      if (targets.size >= MAX_SYMBOLS_TO_SCAN) return [...targets.values()];
+    }
+  }
+  return [...targets.values()];
 }
 
 /**

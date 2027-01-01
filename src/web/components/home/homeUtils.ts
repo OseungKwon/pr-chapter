@@ -21,6 +21,7 @@ export interface PrListCacheEntry {
   loading: boolean;
   prs: PrListItem[];
   error: string | null;
+  failedRepos?: string[];
   cached?: boolean;
 }
 

@@ -351,6 +351,23 @@ export async function readSeenSnapshot(cwd: string, prKey: string): Promise<Seen
   }
 }
 
+export function getSeenSnapshotKey(meta: PrSourceMeta): string {
+  return meta.prNumber ? `pr-${meta.prNumber}` : meta.headRef ?? meta.title;
+}
+
+export function buildReviewDelta(
+  hunks: DiffHunk[],
+  previous: SeenSnapshot | null,
+): ReviewSession['delta'] {
+  if (!previous) return undefined;
+  const seen = new Set(previous.hunkFingerprints);
+  return {
+    previousSha: previous.headSha,
+    previousSeenAt: previous.seenAt,
+    changedHunkIds: hunks.filter((hunk) => !seen.has(computeHunkFingerprint(hunk))).map((hunk) => hunk.id),
+  };
+}
+
 export async function writeSeenSnapshot(
   cwd: string,
   prKey: string,

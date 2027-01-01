@@ -8,6 +8,7 @@ interface GlobalPrListSectionProps {
   showSkeleton: boolean;
   loading: boolean;
   error: string | null;
+  failedRepos?: string[];
   totalCount: number;
   prs: PrListItem[];
   selectedIndex: number;
@@ -19,6 +20,7 @@ export function GlobalPrListSection({
   showSkeleton,
   loading,
   error,
+  failedRepos,
   totalCount,
   prs,
   selectedIndex,
@@ -29,6 +31,11 @@ export function GlobalPrListSection({
 
   return (
     <div className="min-h-[260px] overflow-hidden rounded-lg border border-border bg-elevated">
+      {(Boolean(failedRepos?.length) || (error && totalCount > 0)) && (
+        <p role="status" className="m-0 border-b border-border-subtle px-4 py-2 text-xs text-ink-muted">
+          {error ? t(error) : t('{0} 저장소의 PR 목록을 불러오지 못했어요.', failedRepos?.join(', '))}
+        </p>
+      )}
       {showSkeleton ? (
         <div
           className="flex flex-col divide-y divide-border-subtle"

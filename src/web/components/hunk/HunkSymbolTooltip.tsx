@@ -6,8 +6,6 @@ import { detectHighlightLanguage, highlightLine } from '../../lib/highlight';
 import { buildEditorHref, getEditorLabel, useEditorLinkConfig } from '../../lib/editorLink';
 import { useLanguage } from '../../lib/i18n';
 
-const callersCache = new Map<string, ExternalCallerRef[]>();
-
 export interface ActiveSymbolHint {
   name: string;
   note: string;
@@ -55,54 +53,46 @@ export function resolveSymbolHintFromMouseOver(
 export function HunkSymbolTooltip({
   hint,
   excludeFile,
+  sessionId,
   repoRoot,
   pinned = false,
   onClose,
 }: {
   hint: ActiveSymbolHint | null;
   excludeFile?: string;
+  sessionId: string;
   repoRoot?: string;
   pinned?: boolean;
   onClose?: () => void;
 }) {
   const { t } = useLanguage();
   const { mode: editorMode, customTemplate } = useEditorLinkConfig();
-  const [callers, setCallers] = useState<ExternalCallerRef[] | null>(null);
+  const [result, setResult] = useState<{ key: string; callers: ExternalCallerRef[] | null }>();
+  const [retry, setRetry] = useState(0);
+  const symbol = hint?.floating ? hint.name : undefined;
+  const lookupKey = symbol ? JSON.stringify([sessionId, excludeFile, symbol, retry]) : undefined;
+  const current = result?.key === lookupKey ? result : undefined;
+  const callers = current?.callers;
 
   useEffect(() => {
-    if (!hint?.floating || !hint.name) {
-      setCallers(null);
-      return;
-    }
-    const cacheKey = `${repoRoot ?? ''}|${hint.name}|${excludeFile ?? ''}`;
-    const cached = callersCache.get(cacheKey);
-    if (cached) {
-      setCallers(cached);
-      return;
-    }
-    setCallers(null);
-    let active = true;
-    const params = new URLSearchParams({ symbol: hint.name });
+    if (!lookupKey || !symbol) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const params = new URLSearchParams({ symbol, session: sessionId });
     if (excludeFile) params.set('excludeFile', excludeFile);
-    fetch(`/api/blast-radius?${params}`)
-      .then(async (r) =>
-        r.ok ? (((await r.json()) as { callers?: ExternalCallerRef[] }).callers ?? []) : [],
-      )
+    fetch(`/api/blast-radius?${params}`, { signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        return ((await res.json()) as { callers: ExternalCallerRef[] }).callers;
+      })
       .then((list) => {
-        if (callersCache.size >= 200) {
-          const oldestKey = callersCache.keys().next().value;
-          if (oldestKey !== undefined) callersCache.delete(oldestKey);
-        }
-        callersCache.set(cacheKey, list);
-        if (active) setCallers(list);
+        if (!signal.aborted) setResult({ key: lookupKey, callers: list });
       })
       .catch(() => {
-        if (active) setCallers([]);
+        if (!signal.aborted) setResult({ key: lookupKey, callers: null });
       });
-    return () => {
-      active = false;
-    };
-  }, [hint?.floating, hint?.name, excludeFile, repoRoot]);
+    return () => controller.abort();
+  }, [lookupKey, sessionId, symbol, excludeFile]);
 
   useEffect(() => {
     if (!pinned || !onClose) return;
@@ -121,7 +111,7 @@ export function HunkSymbolTooltip({
         className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4"
         role="dialog"
         aria-modal="true"
-        aria-label={`${hint.name} 사용처`}
+          aria-label={t('{0} 사용처', hint.name)}
         onClick={onClose}
       >
         <div
@@ -145,8 +135,15 @@ export function HunkSymbolTooltip({
             </button>
           </div>
           <div className="overflow-y-auto px-4 py-3">
-            {callers === null ? (
-              <div className="py-4 text-center text-xs text-ink-muted">{t('사용처를 찾는 중...')}</div>
+            {callers === undefined ? (
+              <div role="status" className="py-4 text-center text-xs text-ink-muted">{t('사용처를 찾는 중...')}</div>
+            ) : callers === null ? (
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 py-4 text-xs text-ink-muted">
+                <span role="status">{t('사용처를 불러오지 못했어요.')}</span>
+                <button type="button" className="cursor-pointer text-accent hover:underline" onClick={() => setRetry((value) => value + 1)}>
+                  {t('재시도')}
+                </button>
+              </div>
             ) : callers.length === 0 ? (
               <div className="py-4 text-center text-xs text-ink-muted">
                 {t('다른 파일에서 사용 중인 곳이 없어요.')}

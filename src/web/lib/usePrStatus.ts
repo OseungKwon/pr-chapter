@@ -48,7 +48,8 @@ export function usePrStatus(
       }
       setError(null);
       try {
-        const res = await fetch('/api/pr/status', { signal: controller.signal });
+        const query = new URLSearchParams({ session: targetSession });
+        const res = await fetch(`/api/pr/status?${query}`, { signal: controller.signal });
         const data = (await res.json()) as PrStatusInfo & { error?: string };
         if (!res.ok) {
           throw new Error(data.error ?? 'PR 상태를 불러오지 못했어요.');

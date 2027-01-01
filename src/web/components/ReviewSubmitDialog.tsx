@@ -163,7 +163,7 @@ export function ReviewSubmitDialog({
       const res = await fetch('/api/review/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event, body: summaryBody, comments }),
+        body: JSON.stringify({ sessionId: session.id, event, body: summaryBody, comments }),
       });
       const data = (await res.json()) as SubmitReviewResponse & { error?: string };
       if (!res.ok) {

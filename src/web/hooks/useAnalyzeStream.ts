@@ -24,7 +24,7 @@ interface UseAnalyzeStreamOptions {
   settings: AppSettings;
   hasActiveComments: () => boolean;
   onBeforeSwitch: () => void;
-  onSessionReady: (session: ReviewSession) => void;
+  onSessionReady: (session: ReviewSession, routePrRef?: string) => void;
 }
 
 export function useAnalyzeStream({
@@ -39,14 +39,15 @@ export function useAnalyzeStream({
   const [analyzeError, setAnalyzeError] = useState<{ message: string; target?: string } | null>(null);
   const [cancelledTarget, setCancelledTarget] = useState<string | null>(null);
   const [refreshBlocked, setRefreshBlocked] = useState(false);
+  const [previewId, setPreviewId] = useState<string>();
 
   const analyzeRequestRef = useRef<AbortController | null>(null);
-  const lastAnalyzeRef = useRef<ReanalyzePayload | null>(null);
+  const lastAnalyzeRef = useRef<{ payload: ReanalyzePayload; navigationSignal?: AbortSignal } | null>(null);
 
   useEffect(() => () => analyzeRequestRef.current?.abort(), []);
 
   const reanalyze = useCallback(
-    async (payload: ReanalyzePayload) => {
+    async (payload: ReanalyzePayload, navigationSignal?: AbortSignal) => {
       if (payload.refreshLatest && hasActiveComments()) {
         setRefreshBlocked(true);
         return;
@@ -58,15 +59,16 @@ export function useAnalyzeStream({
         prRef: payload.prRef,
         headSha: payload.headSha,
         base: payload.base,
-        engine: payload.engine ?? settings.defaultEngine,
-        model: payload.model ?? settings.model,
-        reasoningEffort: payload.reasoningEffort ?? settings.reasoningEffort,
-        noCache: payload.noCache ?? !settings.useCache,
+        engine: payload.engine ?? (navigationSignal ? undefined : settings.defaultEngine),
+        model: payload.model ?? (navigationSignal ? undefined : settings.model),
+        reasoningEffort: payload.reasoningEffort ?? (navigationSignal ? undefined : settings.reasoningEffort),
+        noCache: payload.noCache ?? (navigationSignal ? undefined : !settings.useCache),
         refreshLatest: payload.refreshLatest,
       };
-      lastAnalyzeRef.current = resolvedPayload;
+      lastAnalyzeRef.current = { payload: resolvedPayload, navigationSignal };
       setAnalyzeError(null);
       setCancelledTarget(null);
+      setPreviewId(undefined);
 
       let mode: 'switch' | 'reanalyze' = 'reanalyze';
       let targetLabel = session?.meta.title ?? t('현재 변경 내역');
@@ -93,6 +95,7 @@ export function useAnalyzeStream({
       analyzeRequestRef.current?.abort();
       const request = new AbortController();
       analyzeRequestRef.current = request;
+      const signal = navigationSignal ? AbortSignal.any([request.signal, navigationSignal]) : request.signal;
 
       if (mode === 'switch') {
         window.scrollTo({ top: 0, behavior: 'instant' });
@@ -121,7 +124,7 @@ export function useAnalyzeStream({
             language,
             refreshCache: payload.source === 'current',
           }),
-          signal: request.signal,
+          signal,
         });
         if (!res.ok || !res.body) {
           throw new Error('재분석 스트림에 연결하지 못했어요.');
@@ -134,7 +137,7 @@ export function useAnalyzeStream({
 
         while (true) {
           const { value, done } = await reader.read();
-          if (request.signal.aborted) return;
+          if (signal.aborted) return;
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
           const parts = buffer.split('\n\n');
@@ -185,6 +188,9 @@ export function useAnalyzeStream({
                   logs: nextLogs,
                 };
               });
+            } else if (evt.type === 'diff' && evt.session) {
+              setPreviewId(evt.session.id);
+              onSessionReady(evt.session, navigationSignal ? payload.prRef : undefined);
             } else if (evt.type === 'done' && evt.session) {
               finalSession = evt.session;
             } else if (evt.type === 'error') {
@@ -193,25 +199,13 @@ export function useAnalyzeStream({
           }
         }
 
-        if (request.signal.aborted) return;
+        if (signal.aborted) return;
         if (!finalSession) {
           throw new Error('분석 결과를 받지 못했어요.');
         }
-        setAnalyzingState((prev) =>
-          prev
-            ? {
-                ...prev,
-                stage: 'validate',
-                completedStages: ['fetch', 'parse', 'cache', 'ai', 'validate'],
-                completed: true,
-              }
-            : prev,
-        );
-        await new Promise((resolve) => window.setTimeout(resolve, 320));
-        if (request.signal.aborted) return;
-        onSessionReady(finalSession);
+        onSessionReady(finalSession, navigationSignal ? payload.prRef : undefined);
       } catch (err) {
-        if (!request.signal.aborted) {
+        if (!signal.aborted) {
           const message = err instanceof Error ? err.message : '재분석에 실패했어요.';
           setAnalyzeError({ message, target: targetLabel });
         }
@@ -237,11 +231,11 @@ export function useAnalyzeStream({
 
   const retryAnalysis = useCallback(() => {
     const lastRequest = lastAnalyzeRef.current;
-    if (lastRequest) void reanalyze(lastRequest);
+    if (lastRequest) void reanalyze(lastRequest.payload, lastRequest.navigationSignal);
   }, [reanalyze]);
 
   const retryAi = useCallback(() => {
-    const prev = lastAnalyzeRef.current;
+    const prev = lastAnalyzeRef.current?.payload;
     void reanalyze({
       source: 'current',
       engine: prev?.engine ?? settings.defaultEngine,
@@ -252,6 +246,7 @@ export function useAnalyzeStream({
 
   return {
     analyzingState,
+    previewId,
     analyzeError,
     setAnalyzeError,
     cancelledTarget,

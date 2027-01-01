@@ -297,6 +297,7 @@ export const HunkCard = memo(function HunkCard({ hunk, collapsible = true }: Hun
           <HunkSymbolTooltip
             hint={pinnedHint ?? activeHint}
             excludeFile={hunk.filePath}
+            sessionId={session.id}
             repoRoot={session.repoRoot}
             pinned={pinnedHint !== null}
             onClose={() => setPinnedHint(null)}

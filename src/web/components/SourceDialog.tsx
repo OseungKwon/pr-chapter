@@ -16,10 +16,12 @@ import type {
   EnvironmentInfo,
   PrListFilter,
   PrListItem,
+  PrListResponse,
   PrListState,
   ReviewSession,
 } from '../../shared/types';
 import { PrListRow } from './PrListRow';
+import { serializeCachedPrs, type PrListCacheEntry } from './home/homeUtils';
 import { Button, cn, DialogFooter, DialogHeader, DialogShell, DialogTitle, ICON_SIZE } from './ui';
 
 interface SourceDialogProps {
@@ -93,14 +95,9 @@ export function SourceDialog({
   const [prState, setPrState] = useState<PrListState>('open');
   const [hideDrafts, setHideDrafts] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [prCache, setPrCache] = useState<
-    Record<string, { loading: boolean; prs: PrListItem[]; error: string | null; cached?: boolean }>
-  >(() => {
+  const [prCache, setPrCache] = useState<Record<string, PrListCacheEntry>>(() => {
     const saved = readLocalCache<Record<string, PrListItem[]>>(SOURCE_PR_CACHE_KEY, {});
-    const hydrated: Record<
-      string,
-      { loading: boolean; prs: PrListItem[]; error: string | null; cached: boolean }
-    > = {};
+    const hydrated: Record<string, PrListCacheEntry> = {};
     for (const [k, prs] of Object.entries(saved)) {
       hydrated[k] = { loading: false, prs, error: null, cached: true };
     }
@@ -137,22 +134,18 @@ export function SourceDialog({
     const refreshParam = refreshTick > 0 ? '&refresh=1' : '';
     fetch(`/api/prs?filter=${filter}&state=${prState}${refreshParam}`)
       .then(async (res) => {
-        const data = (await res.json()) as { prs?: PrListItem[]; error?: string };
+        const data = (await res.json()) as PrListResponse;
         if (!res.ok) throw new Error(data.error ?? 'PR 목록을 불러오지 못했어요.');
-        return data.prs ?? [];
+        return data;
       })
-      .then((list) => {
+      .then(({ prs = [], failedRepos }) => {
         if (active) {
           setPrCache((prev) => {
             const next = {
               ...prev,
-              [cacheKey]: { loading: false, prs: list, error: null, cached: true },
+              [cacheKey]: { loading: false, prs, error: null, failedRepos, cached: !failedRepos?.length },
             };
-            const serialized: Record<string, PrListItem[]> = {};
-            for (const [k, v] of Object.entries(next)) {
-              if (v.cached) serialized[k] = v.prs;
-            }
-            writeLocalCache(SOURCE_PR_CACHE_KEY, serialized);
+            writeLocalCache(SOURCE_PR_CACHE_KEY, serializeCachedPrs(next));
             return next;
           });
         }
@@ -383,6 +376,11 @@ export function SourceDialog({
                 </Button>
               </div>
 
+              {Boolean(activeEntry?.failedRepos?.length) && (
+                <p role="status" className="m-0 border-b border-border-subtle px-4 py-2 text-xs text-ink-muted">
+                  {t('{0} 저장소의 PR 목록을 불러오지 못했어요.', activeEntry?.failedRepos?.join(', '))}
+                </p>
+              )}
               {showPrSkeleton ? (
                 <ul
                   className={cn(

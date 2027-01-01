@@ -11,13 +11,14 @@ import type {
   AppSettings,
   EditorOpenMode,
   EnvironmentInfo,
+  ExternalCallerRef,
   Language,
   MergeMethod,
   ReasoningEffort,
   ReviewSession,
   SubmitReviewRequest,
 } from '../shared/types.js';
-import { scanExternalCallers } from './blastRadius.js';
+import { getCallerTargets, scanExternalCallers } from './blastRadius.js';
 import { detectPrOverlaps } from './conflictRadar.js';
 import { describeGithubCliError, execGh } from './githubCli.js';
 
@@ -77,16 +78,20 @@ async function detectInstalledEditors(forceRefresh = false): Promise<EditorOpenM
   return found;
 }
 import { parseUnifiedDiff } from './diffParser.js';
-import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
-import { aiCliEnvironment, buildReviewSession, type AnalyzeProgressCallback } from './aiGrouper.js';
+import { loadGithubPrDiff, loadLocalGitDiff, type LoadedDiffSource } from './gitSource.js';
+import { aiCliEnvironment, buildReviewSession, createDiffPreview, type AnalyzeProgressCallback } from './aiGrouper.js';
 import { readFileContextLines } from './fileContext.js';
+import { fetchExistingPrComments, parseGithubCommentPrUrl } from './prComments.js';
 import { submitPrReview } from './reviewSubmitter.js';
 import {
+  buildReviewDelta,
   clearMergedPrCache,
   computePrCacheId,
+  getSeenSnapshotKey,
   pruneAnalysisCache,
   readCachedPrSyncMap,
   readCachedSessionByPrUrl,
+  readSeenSnapshot,
   writeSeenSnapshot,
 } from './cacheStore.js';
 import {
@@ -110,6 +115,7 @@ const execFileAsync = promisify(execFile);
 const modelsCache = new Map<string, { fetchedAt: number; models: Array<{ value: string; label: string }> }>();
 const PR_LIST_CACHE_TTL_MS = 20_000;
 const prListCache = new Map<string, { fetchedAt: number; prs: PrListItem[] }>();
+const SESSION_CHANGED = '다른 리뷰 세션이 열렸어요. 이 PR을 다시 열고 시도해 주세요.';
 
 async function fetchEngineModels(engine: string, cwd: string): Promise<Array<{ value: string; label: string }>> {
   const cached = modelsCache.get(engine);
@@ -430,12 +436,64 @@ async function fetchEnvironmentInfo(cwd: string, forceRefresh = false): Promise<
 
 export async function startViewerServer(
   options: ServerOptions,
-): Promise<{ url: string; close: () => Promise<void> }> {
+): Promise<{ url: string; completeInitialAnalysis: (session: ReviewSession) => void; close: () => Promise<void> }> {
   let activeCwd = options.cwd;
   let currentSessionCwd = options.cwd;
   let currentSession = options.initialSession;
   let latestAnalysis = 0;
+  let callerSession = {
+    id: currentSession.id,
+    controller: new AbortController(),
+    requests: new Map<string, Promise<ExternalCallerRef[]>>(),
+    prefetching: false,
+  };
   const webDistDir = path.resolve(__dirname, '../web');
+
+  const applySession = (session: ReviewSession, cwd: string) => {
+    if (session.id !== callerSession.id) {
+      callerSession.controller.abort();
+      callerSession = {
+        id: session.id,
+        controller: new AbortController(),
+        requests: new Map(),
+        prefetching: false,
+      };
+    }
+    currentSession = session;
+    currentSessionCwd = cwd;
+  };
+
+  const loadSessionCallers = (symbol: string, filePath: string, cwd: string, lookup = callerSession) => {
+    const key = JSON.stringify([symbol, filePath]);
+    const cached = lookup.requests.get(key);
+    if (cached) return cached;
+    if (lookup.requests.size >= 200) {
+      const oldest = lookup.requests.keys().next().value;
+      if (oldest !== undefined) lookup.requests.delete(oldest);
+    }
+    const request = scanExternalCallers(symbol, new Set(filePath ? [filePath] : []), cwd, lookup.controller.signal, true)
+      .catch((error) => {
+        if (lookup.requests.get(key) === request) lookup.requests.delete(key);
+        throw error;
+      });
+    lookup.requests.set(key, request);
+    return request;
+  };
+
+  const prefetchSessionCallers = (session: ReviewSession, cwd: string) => {
+    const lookup = callerSession;
+    if (lookup.prefetching) return;
+    lookup.prefetching = true;
+    const targets = getCallerTargets(Object.values(session.hunks));
+    let next = 0;
+    const worker = async () => {
+      while (!lookup.controller.signal.aborted && next < targets.length) {
+        const { symbol, filePath } = targets[next++];
+        await loadSessionCallers(symbol, filePath, cwd, lookup).catch(() => undefined);
+      }
+    };
+    for (let i = 0; i < Math.min(3, targets.length); i++) void worker();
+  };
 
   const readPrStatus = async (session: ReviewSession, cwd: string) => {
     const status = await fetchPrStatus(session, cwd);
@@ -477,8 +535,61 @@ export async function startViewerServer(
     const reqUrl = new URL(req.url ?? '/', `http://127.0.0.1:${options.port}`);
 
     if (reqUrl.pathname === '/api/session' && req.method === 'GET') {
-      const resolvedRoot = await resolveCwdForSession(currentSession, currentSessionCwd);
-      sendJson(res, 200, { ...currentSession, repoRoot: resolvedRoot });
+      const session = currentSession;
+      const requested = reqUrl.searchParams.get('session');
+      if (requested && requested !== session.id) {
+        sendJson(res, 409, { error: SESSION_CHANGED });
+        return;
+      }
+      if (requested && session.analysisPending) {
+        res.writeHead(204).end();
+        return;
+      }
+      const resolvedRoot = await resolveCwdForSession(session, currentSessionCwd);
+      sendJson(res, 200, { ...session, repoRoot: resolvedRoot });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/session/comments' && req.method === 'GET') {
+      const { id, meta } = currentSession;
+      const sessionMatches = reqUrl.searchParams.get('session') === id;
+      const prUrl = reqUrl.searchParams.get('pr') ?? undefined;
+      const target = parseGithubCommentPrUrl(prUrl);
+      if (prUrl !== undefined && !target) {
+        sendJson(res, 400, { error: '올바른 GitHub PR 번호 또는 URL이 아니에요.' });
+        return;
+      }
+      if (!target && !sessionMatches) {
+        sendJson(res, 409, { error: SESSION_CHANGED });
+        return;
+      }
+      const cwd = sessionMatches ? currentSessionCwd : activeCwd;
+      const request = new AbortController();
+      const abort = () => request.abort();
+      res.once('close', abort);
+      try {
+        const prNumber = target?.number ?? (meta.kind === 'github-pr' ? meta.prNumber : undefined);
+        const comments = prNumber
+          ? await fetchExistingPrComments(cwd, prNumber, prUrl ?? meta.prUrl, request.signal)
+          : [];
+        if (!res.destroyed) sendJson(res, 200, { comments });
+      } catch (error) {
+        if (!res.destroyed) {
+          sendJson(res, 502, { error: describeGithubCliError(error) ?? '기존 댓글을 불러오지 못했어요.' });
+        }
+      } finally {
+        res.off('close', abort);
+      }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/session/callers' && req.method === 'GET') {
+      if (reqUrl.searchParams.get('session') !== currentSession.id) {
+        sendJson(res, 409, { error: SESSION_CHANGED });
+        return;
+      }
+      prefetchSessionCallers(currentSession, currentSessionCwd);
+      res.writeHead(204).end();
       return;
     }
 
@@ -694,13 +805,19 @@ export async function startViewerServer(
           sendJson(res, 400, { error: 'path 파라미터가 필요해요.' });
           return;
         }
-        const targetCwd = await resolveCwdForSession(currentSession, currentSessionCwd);
+        const session = currentSession;
+        if (reqUrl.searchParams.get('session') !== session.id) {
+          sendJson(res, 409, { error: SESSION_CHANGED });
+          return;
+        }
+        const targetCwd = await resolveCwdForSession(session, currentSessionCwd);
         const result = await readFileContextLines({
           cwd: targetCwd,
           filePath,
           start: Number.isFinite(start) ? start : 1,
           end: Number.isFinite(end) ? end : 20,
-          ref: currentSession.headSha,
+          ref: session.headSha,
+          staged: session.meta.staged,
         });
         sendJson(res, 200, result);
       } catch (err) {
@@ -713,24 +830,27 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/delta/mark-seen' && req.method === 'POST') {
       try {
-        const prKey = currentSession.meta.prNumber
-          ? `pr-${currentSession.meta.prNumber}`
-          : currentSession.meta.headRef ?? currentSession.meta.title;
+        const session = currentSession;
+        if (reqUrl.searchParams.get('session') !== session.id) {
+          sendJson(res, 409, { error: SESSION_CHANGED });
+          return;
+        }
         const snapshot = await writeSeenSnapshot(
           currentSessionCwd,
-          prKey,
-          Object.values(currentSession.hunks),
-          currentSession.headSha,
+          getSeenSnapshotKey(session.meta),
+          Object.values(session.hunks),
+          session.headSha,
         );
-        currentSession = {
-          ...currentSession,
+        const next = {
+          ...session,
           delta: {
             previousSha: snapshot.headSha,
             previousSeenAt: snapshot.seenAt,
             changedHunkIds: [],
           },
         };
-        sendJson(res, 200, currentSession);
+        if (currentSession === session) currentSession = next;
+        sendJson(res, 200, next);
       } catch (err) {
         sendJson(res, 400, {
           error: err instanceof Error ? err.message : '기준점 저장에 실패했어요.',
@@ -746,6 +866,20 @@ export async function startViewerServer(
         return;
       }
       const excludeFile = reqUrl.searchParams.get('excludeFile')?.trim();
+      const requestedSession = reqUrl.searchParams.get('session');
+      if (requestedSession) {
+        if (requestedSession !== currentSession.id) {
+          sendJson(res, 409, { error: SESSION_CHANGED });
+          return;
+        }
+        try {
+          const callers = await loadSessionCallers(symbol, excludeFile ?? '', currentSessionCwd);
+          sendJson(res, 200, { callers });
+        } catch {
+          sendJson(res, 502, { error: '사용처를 불러오지 못했어요.' });
+        }
+        return;
+      }
       const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
       const targetCwd = requestedCwd
         ? path.resolve(requestedCwd)
@@ -830,7 +964,7 @@ export async function startViewerServer(
             return true;
           });
           if (ghRepos.length > 0) {
-            const perRepoLists = await Promise.all(
+            const perRepoLists = await Promise.allSettled(
               ghRepos.map(async (repo) => {
                 const repoCacheKey = `${repo.cwd}|all|${state}`;
                 const cachedRepo = prListCache.get(repoCacheKey);
@@ -838,12 +972,8 @@ export async function startViewerServer(
                 if (!forceRefresh && cachedRepo && Date.now() - cachedRepo.fetchedAt < PR_LIST_CACHE_TTL_MS) {
                   items = cachedRepo.prs;
                 } else {
-                  try {
-                    items = await listOpenPrs(repo.cwd, 'all', state);
-                    prListCache.set(repoCacheKey, { fetchedAt: Date.now(), prs: items });
-                  } catch {
-                    return [] as PrListItem[];
-                  }
+                  items = await listOpenPrs(repo.cwd, 'all', state);
+                  prListCache.set(repoCacheKey, { fetchedAt: Date.now(), prs: items });
                 }
                 const withRepo = items.map((item) => ({
                   ...item,
@@ -852,10 +982,21 @@ export async function startViewerServer(
                 return annotateCacheForCwd(repo.cwd, withRepo);
               }),
             );
+            const failedRepos = perRepoLists.flatMap((result, i) =>
+              result.status === 'rejected' ? [ghRepos[i].repoFullName ?? ghRepos[i].repoName] : [],
+            );
+            if (failedRepos.length === ghRepos.length) {
+              const first = perRepoLists[0];
+              const error = first.status === 'rejected' && first.reason instanceof Error
+                ? first.reason.message
+                : 'PR 목록을 불러오지 못했어요.';
+              sendJson(res, 502, { error, failedRepos });
+              return;
+            }
             const merged = perRepoLists
-              .flat()
+              .flatMap((result) => result.status === 'fulfilled' ? result.value : [])
               .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
-            sendJson(res, 200, { prs: merged });
+            sendJson(res, 200, { prs: merged, failedRepos: failedRepos.length ? failedRepos : undefined });
             return;
           }
         }
@@ -978,7 +1119,12 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/pr/status' && req.method === 'GET') {
       try {
-        const status = await readPrStatus(currentSession, currentSessionCwd);
+        const session = currentSession;
+        if (reqUrl.searchParams.get('session') !== session.id) {
+          sendJson(res, 409, { error: SESSION_CHANGED });
+          return;
+        }
+        const status = await readPrStatus(session, currentSessionCwd);
         sendJson(res, 200, status);
       } catch (err) {
         sendJson(res, 400, {
@@ -989,8 +1135,16 @@ export async function startViewerServer(
     }
 
     if (reqUrl.pathname === '/api/pr/merge' && req.method === 'POST') {
+      let target: { session: ReviewSession; cwd: string } | undefined;
       try {
         const body = await readJsonBody(req);
+        if (body.sessionId !== currentSession.id) {
+          sendJson(res, 409, { error: SESSION_CHANGED });
+          return;
+        }
+        const session = currentSession;
+        const cwd = currentSessionCwd;
+        target = { session, cwd };
         const rawMethod = body.method;
         const method: MergeMethod =
           rawMethod === 'squash' || rawMethod === 'rebase' ? rawMethod : 'merge';
@@ -1000,8 +1154,6 @@ export async function startViewerServer(
             ? body.commitTitle.trim()
             : undefined;
         const commitBody = typeof body.commitBody === 'string' ? body.commitBody : undefined;
-        const session = currentSession;
-        const cwd = currentSessionCwd;
         const result = await mergePr(session, method, deleteBranch, cwd, {
           subject,
           body: commitBody,
@@ -1009,9 +1161,9 @@ export async function startViewerServer(
         const status = await readPrStatus(session, cwd).catch(() => undefined);
         sendJson(res, 200, { ok: true, output: result.output, status });
       } catch (err) {
-        const session = currentSession;
-        const cwd = currentSessionCwd;
-        const status = await readPrStatus(session, cwd).catch(() => undefined);
+        const status = target
+          ? await readPrStatus(target.session, target.cwd).catch(() => undefined)
+          : undefined;
         if (status?.state === 'MERGED') {
           sendJson(res, 200, {
             ok: true,
@@ -1034,7 +1186,11 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/review/submit' && req.method === 'POST') {
       try {
-        const body = (await readJsonBody(req)) as unknown as SubmitReviewRequest;
+        const body = (await readJsonBody(req)) as Partial<SubmitReviewRequest> & { sessionId?: unknown };
+        if (body.sessionId !== currentSession.id) {
+          sendJson(res, 409, { error: SESSION_CHANGED });
+          return;
+        }
         const result = await submitPrReview(
           currentSession,
           {
@@ -1059,6 +1215,7 @@ export async function startViewerServer(
       cwd: string,
       onProgress?: AnalyzeProgressCallback,
       signal?: AbortSignal,
+      onDiff?: (session: ReviewSession) => void,
     ): Promise<ReviewSession> => {
       const savedSettings = await readSettings();
       signal?.throwIfAborted();
@@ -1085,6 +1242,13 @@ export async function startViewerServer(
         onProgress,
         signal,
       };
+      const analyzeDiff = (loaded: LoadedDiffSource, hunks: ReturnType<typeof parseUnifiedDiff>) => {
+        const preview = onDiff && hunks.length > 0
+          ? createDiffPreview(hunks, loaded.meta, cwd, loaded.headSha)
+          : undefined;
+        if (preview) onDiff?.(preview);
+        return buildReviewSession({ ...analysisOptions, hunks, meta: loaded.meta, headSha: loaded.headSha, preview });
+      };
 
       if (source === 'pr') {
         const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';
@@ -1108,18 +1272,25 @@ export async function startViewerServer(
           );
           if (fastCached) {
             onProgress?.({ stage: 'cache', label: '캐시된 분석 결과를 바로 불러왔어요' });
-            return fastCached;
+            const { meta, hunks } = fastCached;
+            const [existingComments, previous] = await Promise.all([
+              !onDiff && meta.prNumber
+                ? fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal).catch(() => undefined)
+                : Promise.resolve(undefined),
+              readSeenSnapshot(cwd, getSeenSnapshotKey(meta)),
+            ]);
+            signal?.throwIfAborted();
+            return {
+              ...fastCached,
+              existingComments,
+              delta: buildReviewDelta(Object.values(hunks), previous),
+            };
           }
         }
         onProgress?.({ stage: 'fetch', label: 'PR {0} diff 불러오는 중', labelValues: [prRef] });
         const loaded = await loadGithubPrDiff(prRef, cwd, signal);
         const hunks = parseUnifiedDiff(loaded.rawDiff);
-        return buildReviewSession({
-          hunks,
-          meta: loaded.meta,
-          ...analysisOptions,
-          headSha: loaded.headSha,
-        });
+        return analyzeDiff(loaded, hunks);
       }
 
       if (source === 'git') {
@@ -1147,12 +1318,7 @@ export async function startViewerServer(
             '비교할 로컬 git 변경 내역이 없어요. 기준 브랜치를 지정하거나 GitHub PR을 선택해 주세요.',
           );
         }
-        return buildReviewSession({
-          hunks,
-          meta: loaded.meta,
-          ...analysisOptions,
-          headSha: loaded.headSha,
-        });
+        return analyzeDiff(loaded, hunks);
       }
 
       const existingHunks = Object.values(previousSession.hunks);
@@ -1168,6 +1334,7 @@ export async function startViewerServer(
       body: Record<string, unknown>,
       onProgress?: AnalyzeProgressCallback,
       signal?: AbortSignal,
+      onDiff?: (session: ReviewSession) => void,
     ): Promise<ReviewSession> => {
       const analysis = ++latestAnalysis;
       const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';
@@ -1177,13 +1344,24 @@ export async function startViewerServer(
           : body.source === 'git'
             ? activeCwd
             : currentSessionCwd;
-      const next = await buildReanalyzedSession(body, currentSession, cwd, onProgress, signal);
-      signal?.throwIfAborted();
-      if (analysis === latestAnalysis) {
-        currentSession = next;
-        currentSessionCwd = cwd;
+      let preview: ReviewSession | undefined;
+      try {
+        const next = await buildReanalyzedSession(body, currentSession, cwd, onProgress, signal, onDiff && ((session) => {
+          if (signal?.aborted || analysis !== latestAnalysis) return;
+          preview = session;
+          applySession(session, cwd);
+          onDiff(session);
+        }));
+        signal?.throwIfAborted();
+        if (analysis !== latestAnalysis) throw new Error(SESSION_CHANGED);
+        applySession(next, cwd);
+        return next;
+      } catch (error) {
+        if (preview?.id === currentSession.id && currentSession.analysisPending) {
+          applySession({ ...currentSession, analysisPending: false }, cwd);
+        }
+        throw error;
       }
-      return next;
     };
 
     if (reqUrl.pathname === '/api/reanalyze/stream' && req.method === 'POST') {
@@ -1204,7 +1382,9 @@ export async function startViewerServer(
         const body = await readJsonBody(req);
         const session = await executeReanalyze(body, (p) => {
           sendEvent({ type: 'progress', ...p });
-        }, connection.signal);
+        }, connection.signal, (preview) => {
+          sendEvent({ type: 'diff', session: preview });
+        });
         sendEvent({ type: 'done', session });
       } catch (err) {
         sendEvent({
@@ -1307,7 +1487,13 @@ export async function startViewerServer(
 
   return {
     url,
+    completeInitialAnalysis: (session) => {
+      if (currentSession.id === options.initialSession.id && currentSession.analysisPending) {
+        applySession(session, options.cwd);
+      }
+    },
     close: () => {
+      callerSession.controller.abort();
       clearInterval(cacheCleanup);
       return new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));

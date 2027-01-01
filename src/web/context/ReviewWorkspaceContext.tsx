@@ -1,5 +1,6 @@
 import { createContext, useContext, type RefObject } from 'react';
 import type {
+  FeatureGroup,
   InlineCommentDraft,
   ReviewSession,
   ThemeId,
@@ -18,6 +19,7 @@ export interface ReviewWorkspaceContextValue {
   effectiveViewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
   activeGroupId: string;
+  fileGroups: FeatureGroup[];
   selectGroup: (id: string, hunkId?: string) => void;
   comments: InlineCommentDraft[];
   addComment: (payload: AddCommentPayload) => void;

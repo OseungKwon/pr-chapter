@@ -22,6 +22,9 @@ test('translates labels and interpolates values while preserving unknown message
   assert.equal(translate('en', '{0} 분석 실패. {1}', 'PR #42', 'Timeout'), 'Could not analyze PR #42. Timeout');
   assert.equal(translate('ko', '{0} 분석 실패. {1}', 'PR #42', 'Timeout'), 'PR #42 분석 실패. Timeout');
   assert.equal(translate('en', 'An unknown CLI message'), 'An unknown CLI message');
+  assert.equal(translate('ko', '파일 {0}개 · 변경 구간 {1}개', 2, 5), '파일 2개 · 변경 구간 5개');
+  assert.equal(translate('en', '파일 {0}개 · 변경 구간 {1}개', 2, 5), '2 files · 5 hunks');
+  assert.equal(translate('en', '변경 구간 · 매핑'), 'hunks · mapped');
 });
 
 test('reanalysis requests localized AI output and reuses only the same language cache', {
@@ -89,6 +92,9 @@ console.log(JSON.stringify({
       .filter((line) => line.startsWith('data: '))
       .map((line) => JSON.parse(line.slice(6)) as AnalyzeProgressEvent);
     const result = events.at(-1);
+    const parsed = events.find((event) => event.type === 'progress' && event.stage === 'parse');
+    assert.equal(parsed?.detail, '파일 {0}개 · 변경 구간 {1}개');
+    assert.deepEqual(parsed?.detailValues, [1, 1]);
     assert.equal(result?.type, 'done', result?.error);
     assert.ok(result?.session);
     return result.session;

@@ -3,6 +3,7 @@ import type {
   EnvironmentInfo,
   PrListFilter,
   PrListItem,
+  PrListResponse,
   PrListState,
   RecentRepo,
 } from '../../../shared/types';
@@ -274,16 +275,16 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
     const refreshParam = refreshTick > 0 ? '&refresh=1' : '';
     fetch(`/api/prs?filter=${filter}&state=${prState}${refreshParam}`)
       .then(async (res) => {
-        const data = (await res.json()) as { prs?: PrListItem[]; error?: string };
+        const data = (await res.json()) as PrListResponse;
         if (!res.ok) throw new Error(data.error ?? 'PR 목록을 불러오지 못했어요.');
-        return data.prs ?? [];
+        return data;
       })
-      .then((list) => {
+      .then(({ prs = [], failedRepos }) => {
         if (!active) return;
         setPrCache((prev) => {
           const next = {
             ...prev,
-            [key]: { loading: false, prs: list, error: null, cached: true },
+            [key]: { loading: false, prs, error: null, failedRepos, cached: !failedRepos?.length },
           };
           writeLocalCache(HOME_PR_LIST_CACHE_KEY, serializeCachedPrs(next));
           return next;
@@ -544,6 +545,7 @@ export function useHomeWorkspace({ envInfo, onChangeCwd, onApply }: UseHomeWorks
       filtered: filteredPrs,
       loading: prLoading,
       error: prError,
+      failedRepos: activePrEntry?.failedRepos,
       showSkeleton: showPrSkeleton,
     },
   };

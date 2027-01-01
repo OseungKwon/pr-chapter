@@ -37,7 +37,7 @@ const STAGES = {
 
 const AI_WAITING_CUES = [
   { title: '기능별 챕터와 요약을 구성하고 있어요', icon: HourglassIcon },
-  { title: '공유 파일의 블록 단위 배정을 정리하고 있어요', icon: ClockIcon },
+  { title: '공유 파일의 변경 구간을 기능별로 배정하고 있어요', icon: ClockIcon },
 ];
 
 const AI_OUTPUT_CUES = [
@@ -199,7 +199,7 @@ export function AnalyzeProgress({
         <div className="flex min-h-4 items-center justify-between gap-2 tabular-nums">
           <span className="truncate">
             {stage === 'ai' && aiBlocks && aiBlocks.total > 0 && !completed
-              ? t('AI 배정 수신 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
+              ? t('AI가 배정한 변경 구간 {0}/{1}개 · {2}%', aiBlocks.received, aiBlocks.total,
                 Math.floor(100 * aiBlocks.received / aiBlocks.total))
               : `${roundedPercent}%`}
           </span>

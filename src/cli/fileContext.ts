@@ -29,8 +29,9 @@ export async function readFileContextLines(params: {
   start: number;
   end: number;
   ref?: string;
+  staged?: boolean;
 }): Promise<FileContextResult> {
-  const { cwd, filePath, start, end, ref } = params;
+  const { cwd, filePath, start, end, ref, staged } = params;
   const repoRoot = await resolveRepoRoot(cwd);
 
   // Guard against path traversal outside repository root
@@ -55,7 +56,13 @@ export async function readFileContextLines(params: {
   };
 
   let content: string;
-  if (ref && ref !== 'working') {
+  if (staged) {
+    const { stdout } = await execFileAsync('git', ['show', `:${normalizedRel}`], {
+      cwd: repoRoot,
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    content = stdout;
+  } else if (ref && ref !== 'working') {
     try {
       const { stdout } = await execFileAsync('git', ['show', `${ref}:${normalizedRel}`], {
         cwd: repoRoot,

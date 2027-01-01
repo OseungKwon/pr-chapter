@@ -116,11 +116,12 @@ export function PrStatusDialog({
     setError(null);
     try {
       const payload: {
+        sessionId: string;
         method: MergeMethod;
         deleteBranch: boolean;
         commitTitle?: string;
         commitBody?: string;
-      } = { method: mergeMethod, deleteBranch };
+      } = { sessionId: session.id, method: mergeMethod, deleteBranch };
       if (mergeMethod !== 'rebase') {
         payload.commitTitle = commitTitle.trim();
         payload.commitBody = commitBody.trim();
