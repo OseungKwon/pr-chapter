@@ -169,6 +169,32 @@ export function HunkSymbolTooltip({
                             테스트
                           </span>
                         )}
+                        {repoRoot && (() => {
+                          const mode = getEditorOpenMode();
+                          const firstLine = refs[0]?.line ?? 1;
+                          const href = buildEditorHref(repoRoot, filePath, firstLine, mode);
+                          const label = getEditorLabel(mode);
+                          return href ? (
+                            <a
+                              href={href}
+                              title={`${label}에서 열기`}
+                              aria-label={`${label}에서 열기`}
+                              className="ms-auto inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] text-ink-muted no-underline hover:bg-hover hover:text-ink-primary"
+                            >
+                              <LinkExternalIcon size={11} />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void navigator.clipboard?.writeText(`${filePath}:${firstLine}`)}
+                              title="경로 복사"
+                              aria-label="경로 복사"
+                              className="ms-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-1.5 py-0.5 text-[11px] text-ink-muted hover:bg-hover hover:text-ink-primary"
+                            >
+                              <LinkExternalIcon size={11} />
+                            </button>
+                          );
+                        })()}
                       </div>
                       <ul className="m-0 flex list-none flex-col p-0">
                         {refs.map((ref, idx) => (
@@ -185,31 +211,6 @@ export function HunkSymbolTooltip({
                                 __html: highlightLine(ref.preview, 'typescript'),
                               }}
                             />
-                            {repoRoot && (() => {
-                              const mode = getEditorOpenMode();
-                              const href = buildEditorHref(repoRoot, ref.filePath, ref.line, mode);
-                              const label = getEditorLabel(mode);
-                              return href ? (
-                                <a
-                                  href={href}
-                                  title={`${label}에서 열기`}
-                                  aria-label={`${label}에서 열기`}
-                                  className="inline-flex shrink-0 items-center gap-1 self-center rounded-sm px-1.5 py-0.5 text-[11px] text-ink-muted no-underline hover:bg-hover hover:text-ink-primary"
-                                >
-                                  <LinkExternalIcon size={11} />
-                                </a>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => void navigator.clipboard?.writeText(`${ref.filePath}:${ref.line}`)}
-                                  title="경로 복사"
-                                  aria-label="경로 복사"
-                                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 self-center rounded-sm border-0 bg-transparent px-1.5 py-0.5 text-[11px] text-ink-muted hover:bg-hover hover:text-ink-primary"
-                                >
-                                  <LinkExternalIcon size={11} />
-                                </button>
-                              );
-                            })()}
                           </li>
                         ))}
                       </ul>
