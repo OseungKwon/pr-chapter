@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useLanguage } from '../lib/i18n';
 import { FoldIcon, UnfoldIcon } from '@primer/octicons-react';
 import type { DiffHunk, FeatureGroup, HunkLayer } from '../../shared/types';
@@ -39,6 +40,7 @@ export function FeatureBrief({
   onToggleCollapseAll,
 }: FeatureBriefProps) {
   const { t } = useLanguage();
+  const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const layerCounts = new Map<HunkLayer, number>();
   for (const h of logicHunks) {
     layerCounts.set(h.layer, (layerCounts.get(h.layer) ?? 0) + 1);
@@ -57,6 +59,59 @@ export function FeatureBrief({
         <p className="mt-2 break-keep text-base leading-[1.62] text-ink-body [overflow-wrap:break-word]">
           {group.summary}
         </p>
+      )}
+
+      {group.decisionPoints && group.decisionPoints.length > 0 && (
+        <div
+          className="mt-3 rounded-md border border-border-subtle bg-elevated px-3 py-2.5"
+          aria-label={t('리뷰어 확인 포인트')}
+        >
+          <div className="mb-1.5 text-[11px] font-semibold text-ink-muted">
+            {t('리뷰어 확인 포인트')} ({group.decisionPoints.length})
+          </div>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {group.decisionPoints.map((dp) => {
+              const checked = Boolean(checkedIds[dp.id]);
+              return (
+                <li key={dp.id} className="flex items-start gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setCheckedIds((prev) => ({ ...prev, [dp.id]: !prev[dp.id] }))
+                    }
+                    className="mt-0.5 shrink-0 cursor-pointer accent-accent"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={cn(
+                        'leading-snug text-ink-primary',
+                        checked && 'text-ink-faint line-through',
+                      )}
+                    >
+                      {dp.question}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+                      <span>{dp.rationale}</span>
+                      {dp.hunkId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById(`hunk-${dp.hunkId}`);
+                            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }}
+                          className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[11px] text-accent underline-offset-2 hover:underline"
+                        >
+                          코드로 이동
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
 
       {group.kind === 'feature' && (presentLayers.length > 0 || testCount > 0) && (
