@@ -92,6 +92,7 @@ export function buildIncrementalPrompt(
     'You are incrementally updating an existing PR feature grouping after new commits.',
     'Keep existing group ids whenever a new/changed hunk belongs to an existing chapter.',
     'Only create a new group (with a short kebab-case id) when a hunk clearly introduces a new feature.',
+    'Do not invoke any tools, shell commands, or file reads; output the JSON directly from the input below.',
     langRule,
     'Return ONLY a JSON object with this exact shape:',
     '{"groups":[{"id":"...","title":"...","summary":"...","hunkIds":["h1"]}],"symbolNotes":{"symbolName":"short description"}}',

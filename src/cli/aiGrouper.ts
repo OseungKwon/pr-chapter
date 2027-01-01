@@ -107,22 +107,18 @@ export async function detectAvailableCliEngines(): Promise<Array<'agy' | 'claude
 function sampleDiffPreview(h: DiffHunk): string {
   const changed = h.lines
     .filter((l) => l.type !== 'context')
-    .map((l) => `${l.type === 'add' ? '+' : '-'}${l.content}`);
+    .map((l) => `${l.type === 'add' ? '+' : '-'}${l.content.slice(0, 140)}`);
 
-  if (changed.length <= 40) {
+  if (changed.length <= 16) {
     return changed.join('\n');
   }
 
-  const head = changed.slice(0, 16);
-  const midStart = Math.floor((changed.length - 12) / 2);
-  const middle = changed.slice(midStart, midStart + 12);
-  const tail = changed.slice(-12);
-  const omitted = changed.length - 40;
+  const head = changed.slice(0, 8);
+  const tail = changed.slice(-8);
+  const omitted = changed.length - 16;
   return [
     ...head,
-    `... (중간 생략: 전체 ${changed.length}줄 중 앞/중간/끝 샘플, 약 ${omitted}줄 생략) ...`,
-    ...middle,
-    '...',
+    `... (${omitted} lines omitted) ...`,
     ...tail,
   ].join('\n');
 }
@@ -139,13 +135,14 @@ function buildPrompt(
   const compact = hunks.map((h, idx) => {
     const shortId = `h${idx + 1}`;
     shortIdToReal.set(shortId, h.id);
+    const symbols = hunkSymbols.get(h.id) ?? [];
     return {
       id: shortId,
       filePath: h.filePath,
       layer: h.layer,
-      isTest: h.isTest,
-      section: h.sectionHeading ?? '',
-      symbols: hunkSymbols.get(h.id) ?? [],
+      ...(h.isTest ? { isTest: true } : {}),
+      ...(h.sectionHeading ? { section: h.sectionHeading } : {}),
+      ...(symbols.length > 0 ? { symbols } : {}),
       diffPreview: sampleDiffPreview(h),
     };
   });
@@ -181,13 +178,14 @@ function buildPrompt(
     '4. 테스트 hunk(isTest: true)는 관련 기능 그룹으로 매핑하면 서버가 자동으로 test 영역으로 분리합니다.',
     '5. symbolNotes에는 입력 hunk의 symbols 중 핵심 함수/타입/인터페이스의 역할을 한 문장으로 적으세요.',
     '6. 반드시 아래 JSON 형식만 출력하고 마크다운 코드펜스나 부가 설명을 붙이지 마세요.',
+    '7. 도구 호출, 파일 읽기, 셸 명령을 실행하지 말고 아래 입력만으로 즉시 JSON을 출력하세요.',
     '{"groups":[{"id":"g1","title":"<title>","summary":"<summary>"}],"fileMap":{"src/example.ts":"g1"},"hunkOverrides":{"h14":"g2"},"symbolNotes":{"handlePaymentWebhook":"<description>"}}',
     '',
     `입력 파일 목록 (${filePaths.length}개):`,
     JSON.stringify(filePaths),
     '',
     `입력 hunk 목록 (${compact.length}개):`,
-    JSON.stringify(compact, null, 2),
+    JSON.stringify(compact),
   ].join('\n');
 
   return { prompt, shortIdToReal };
@@ -247,9 +245,18 @@ function runCliSubprocess(
       args = ['-p', prompt, '-o', 'text'];
       if (model) args.push('-m', model);
     } else {
-      args = ['exec', '-'];
+      args = [
+        'exec',
+        '--ignore-user-config',
+        '--ephemeral',
+        '--no-subagents',
+        '--skip-git-repo-check',
+        '-s',
+        'read-only',
+        '-',
+      ];
       if (model) args.push('-m', model);
-      if (effort) args.push('-c', `model_reasoning_effort=${effort}`);
+      args.push('-c', `model_reasoning_effort=${effort ?? 'low'}`);
     }
 
     const child = spawn(engine, args, {
@@ -276,14 +283,36 @@ function runCliSubprocess(
     let lastEmitAt = 0;
     const observeBlocks =
       onProgress && trackAiBlocks(options.expectedIds, { fileToIds: options.fileToIds });
+    const filterNoisyLogChunk = (streamLabel: 'stdout' | 'stderr', chunk: string): string => {
+      const normalized = chunk.replace(/\r/g, '\n');
+      if (streamLabel !== 'stderr') return normalized.trim();
+      return normalized
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(
+          (line) =>
+            line.length > 0 &&
+            !line.includes('codex_mcp_startup') &&
+            !line.includes('Under-development features enabled') &&
+            !line.includes('rmcp::transport') &&
+            !line.includes('WARNING: proceeding, even though') &&
+            !line.includes('is overriding the built-in skill') &&
+            !line.includes('Ripgrep is not available'),
+        )
+        .join('\n');
+    };
+
     const emitChunk = (streamLabel: 'stdout' | 'stderr', chunk: string) => {
-      receivedBytes += Buffer.byteLength(chunk);
+      if (streamLabel === 'stdout') {
+        receivedBytes += Buffer.byteLength(chunk);
+      }
       if (!onProgress || signal?.aborted) return;
       const aiBlocks = streamLabel === 'stdout' ? observeBlocks?.(chunk) : undefined;
       const now = Date.now();
-      const text = chunk.replace(/\r/g, '\n').trim();
+      const text = filterNoisyLogChunk(streamLabel, chunk);
       const snippet = text.length > 240 ? text.slice(-240) : text;
       if (now - lastEmitAt < 180 && !snippet && !aiBlocks) return;
+      if (!snippet && !aiBlocks && streamLabel === 'stderr') return;
       lastEmitAt = now;
       onProgress({
         stage: 'ai',
