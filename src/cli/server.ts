@@ -16,6 +16,7 @@ import type {
   ReviewSession,
   SubmitReviewRequest,
 } from '../shared/types.js';
+import { scanExternalCallers } from './blastRadius.js';
 import { detectPrOverlaps } from './conflictRadar.js';
 import { describeGithubCliError, execGh } from './githubCli.js';
 
@@ -582,6 +583,21 @@ export async function startViewerServer(
           error: err instanceof Error ? err.message : '기준점 저장에 실패했어요.',
         });
       }
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/blast-radius' && req.method === 'GET') {
+      const symbol = reqUrl.searchParams.get('symbol')?.trim() ?? '';
+      if (!symbol || symbol.length < 2) {
+        sendJson(res, 400, { error: 'symbol 파라미터가 필요해요.', callers: [] });
+        return;
+      }
+      const excludeFile = reqUrl.searchParams.get('excludeFile')?.trim();
+      const requestedCwd = reqUrl.searchParams.get('cwd')?.trim();
+      const targetCwd = requestedCwd ? path.resolve(requestedCwd) : activeCwd;
+      const exclude = new Set<string>(excludeFile ? [excludeFile] : []);
+      const callers = await scanExternalCallers(symbol, exclude, targetCwd);
+      sendJson(res, 200, { callers });
       return;
     }
 

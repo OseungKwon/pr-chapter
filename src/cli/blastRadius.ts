@@ -9,6 +9,50 @@ const EXPORTED_SYMBOL_RE =
 
 const MAX_SYMBOLS_TO_SCAN = 12;
 const MAX_CALLERS_PER_HUNK = 8;
+const TEST_FILE_RE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[A-Za-z0-9]+$/i;
+
+function classifyCallerKind(filePath: string): 'caller' | 'test' {
+  return TEST_FILE_RE.test(filePath) ? 'test' : 'caller';
+}
+
+export async function scanExternalCallers(
+  symbol: string,
+  excludeFiles: Set<string>,
+  cwd: string,
+  signal?: AbortSignal,
+): Promise<ExternalCallerRef[]> {
+  try {
+    const { stdout } = await execFileAsync(
+      'git',
+      ['grep', '-n', '-I', '-w', '--max-count=15', symbol],
+      { cwd, maxBuffer: 4 * 1024 * 1024, signal },
+    );
+    const matches: ExternalCallerRef[] = [];
+    for (const rawLine of stdout.split('\n')) {
+      if (!rawLine.trim()) continue;
+      const firstColon = rawLine.indexOf(':');
+      const secondColon = rawLine.indexOf(':', firstColon + 1);
+      if (firstColon === -1 || secondColon === -1) continue;
+
+      const filePath = rawLine.slice(0, firstColon);
+      if (excludeFiles.has(filePath)) continue;
+
+      const lineNo = Number.parseInt(rawLine.slice(firstColon + 1, secondColon), 10);
+      const preview = rawLine.slice(secondColon + 1).trim().slice(0, 140);
+      if (!Number.isFinite(lineNo)) continue;
+
+      matches.push({ symbol, filePath, line: lineNo, preview, kind: classifyCallerKind(filePath) });
+      if (matches.length >= MAX_CALLERS_PER_HUNK * 2) break;
+    }
+    matches.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'caller' ? -1 : 1;
+      return a.filePath.localeCompare(b.filePath);
+    });
+    return matches.slice(0, MAX_CALLERS_PER_HUNK);
+  } catch {
+    return [];
+  }
+}
 
 function extractExportedSymbols(hunk: DiffHunk): string[] {
   const found = new Set<string>();
@@ -56,34 +100,9 @@ export async function attachExternalCallers(
   const refsBySymbol = new Map<string, ExternalCallerRef[]>();
   await Promise.all(
     Array.from(uniqueSymbols).map(async (symbol) => {
-      try {
-        const { stdout } = await execFileAsync(
-          'git',
-          ['grep', '-n', '-I', '-w', '--max-count=15', symbol],
-          { cwd, maxBuffer: 4 * 1024 * 1024, signal },
-        );
-        const matches: ExternalCallerRef[] = [];
-        for (const rawLine of stdout.split('\n')) {
-          if (!rawLine.trim()) continue;
-          const firstColon = rawLine.indexOf(':');
-          const secondColon = rawLine.indexOf(':', firstColon + 1);
-          if (firstColon === -1 || secondColon === -1) continue;
-
-          const filePath = rawLine.slice(0, firstColon);
-          if (prFiles.has(filePath)) continue;
-
-          const lineNo = Number.parseInt(rawLine.slice(firstColon + 1, secondColon), 10);
-          const preview = rawLine.slice(secondColon + 1).trim().slice(0, 140);
-          if (!Number.isFinite(lineNo)) continue;
-
-          matches.push({ symbol, filePath, line: lineNo, preview });
-          if (matches.length >= MAX_CALLERS_PER_HUNK) break;
-        }
-        if (matches.length > 0) {
-          refsBySymbol.set(symbol, matches);
-        }
-      } catch {
-        // git grep exits 1 when no matches are found or outside git repo
+      const matches = await scanExternalCallers(symbol, prFiles, cwd, signal);
+      if (matches.length > 0) {
+        refsBySymbol.set(symbol, matches);
       }
     }),
   );

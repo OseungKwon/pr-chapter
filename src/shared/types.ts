@@ -36,6 +36,7 @@ export interface ExternalCallerRef {
   filePath: string;
   line: number;
   preview: string;
+  kind?: 'caller' | 'test';
 }
 
 export interface ExistingPrComment {
@@ -87,14 +88,6 @@ export interface DiffHunk {
   externalCallers?: ExternalCallerRef[];
 }
 
-export interface DecisionPoint {
-  id: string;
-  question: string;
-  rationale: string;
-  category: 'behavior' | 'compatibility' | 'error-handling' | 'security' | 'performance';
-  hunkId?: string;
-}
-
 export interface FeatureGroup {
   id: string;
   title: string;
@@ -104,7 +97,6 @@ export interface FeatureGroup {
   testHunkIds: string[];
   noiseHunkIds: string[];
   riskSignals?: RiskSignal[];
-  decisionPoints?: DecisionPoint[];
 }
 
 export type CliEngineId = 'agy' | 'claude' | 'gemini' | 'codex';
@@ -201,6 +193,31 @@ export interface PrOverlapConflict {
   severity: 'high' | 'medium';
 }
 
+export interface PrStackInfo {
+  parentPrNumber?: number;
+  childPrNumbers: number[];
+  depth: number;
+  chainLength: number;
+}
+
+export interface LinkedPrRef {
+  repoFullName: string;
+  number: number;
+  url: string;
+  relation: 'stack-parent' | 'stack-child' | 'body-mention';
+}
+
+export interface FeedbackCheckItem {
+  threadId: string;
+  filePath: string;
+  line: number;
+  commentAuthor: string;
+  commentBody: string;
+  commentCreatedAt: string;
+  status: 'addressed' | 'unchanged';
+  deltaHunkId?: string;
+}
+
 export interface PrListItem {
   number: number;
   title: string;
@@ -220,6 +237,7 @@ export interface PrListItem {
   headSha?: string;
   cacheStatus?: 'synced' | 'stale';
   overlaps?: PrOverlapConflict[];
+  stack?: PrStackInfo;
 }
 
 export interface PrThreadComment {

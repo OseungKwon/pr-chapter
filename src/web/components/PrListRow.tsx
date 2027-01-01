@@ -68,6 +68,20 @@ export function PrListRow({
               {item.repoFullName}
             </span>
           )}
+          {item.stack && (
+            <Tooltip
+              align="left"
+              label={
+                item.stack.parentPrNumber
+                  ? `스택 PR (부모: #${item.stack.parentPrNumber}, ${item.stack.depth + 1}/${item.stack.chainLength})`
+                  : `스택 PR (자식: ${item.stack.childPrNumbers.map((n) => `#${n}`).join(', ')})`
+              }
+            >
+              <span className="shrink-0 font-mono text-[11px] font-medium text-ink-faint tabular-nums">
+                {item.stack.depth + 1}/{item.stack.chainLength}
+              </span>
+            </Tooltip>
+          )}
           <span className="truncate text-[13px] font-semibold text-ink-primary">
             #{item.number} {item.title}
           </span>

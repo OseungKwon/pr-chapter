@@ -298,22 +298,99 @@ export function RepoAccordionSection({
                             </span>
                           </div>
                         ) : (
-                          <ul
+                          <div
                             className={cn(
-                              'm-0 flex list-none flex-col gap-0.5 p-0 transition-opacity duration-150',
+                              'flex flex-col gap-1.5 transition-opacity duration-150',
                               repoState?.loading && 'opacity-60',
                             )}
                           >
-                            {visibleRepoPrs.map((item) => (
-                              <li key={item.url ?? item.number}>
-                                <PrListRow
-                                  item={item}
-                                  compact
-                                  onSelect={() => void onOpenRepoPr(repo.cwd, item)}
-                                />
-                              </li>
-                            ))}
-                          </ul>
+                            {(() => {
+                              const prByNum = new Map(visibleRepoPrs.map((p) => [p.number, p]));
+                              const findRoot = (num: number): number => {
+                                const seen = new Set<number>();
+                                let cur = num;
+                                while (!seen.has(cur)) {
+                                  seen.add(cur);
+                                  const parent = prByNum.get(cur)?.stack?.parentPrNumber;
+                                  if (parent === undefined || !prByNum.has(parent)) break;
+                                  cur = parent;
+                                }
+                                return cur;
+                              };
+                              const stacks = new Map<number, typeof visibleRepoPrs>();
+                              const standalone: typeof visibleRepoPrs = [];
+                              for (const item of visibleRepoPrs) {
+                                if (!item.stack) {
+                                  standalone.push(item);
+                                  continue;
+                                }
+                                const root = findRoot(item.number);
+                                const arr = stacks.get(root) ?? [];
+                                arr.push(item);
+                                stacks.set(root, arr);
+                              }
+                              const stackGroups = Array.from(stacks.values()).map((group) =>
+                                [...group].sort(
+                                  (a, b) => (a.stack?.depth ?? 0) - (b.stack?.depth ?? 0),
+                                ),
+                              );
+                              return (
+                                <>
+                                  {stackGroups.map((group) => (
+                                    <ul
+                                      key={group[0].number}
+                                      className="m-0 flex list-none flex-col p-0"
+                                      aria-label={`Stack ${group.length}`}
+                                    >
+                                      {group.map((item, idx) => {
+                                        const depth = item.stack?.depth ?? 0;
+                                        return (
+                                          <li
+                                            key={item.url ?? item.number}
+                                            className={cn(
+                                              'relative',
+                                              depth > 0 && 'pl-5',
+                                            )}
+                                          >
+                                            {idx > 0 && (
+                                              <span
+                                                aria-hidden="true"
+                                                className="pointer-events-none absolute top-0 left-2.5 h-1/2 w-2.5 rounded-bl-sm border-b border-l border-border-strong/70"
+                                              />
+                                            )}
+                                            {idx < group.length - 1 && (
+                                              <span
+                                                aria-hidden="true"
+                                                className="pointer-events-none absolute top-1/2 bottom-0 left-2.5 w-px bg-border-strong/70"
+                                              />
+                                            )}
+                                            <PrListRow
+                                              item={item}
+                                              compact
+                                              onSelect={() => void onOpenRepoPr(repo.cwd, item)}
+                                            />
+                                          </li>
+                                        );
+                                      })}
+                                    </ul>
+                                  ))}
+                                  {standalone.length > 0 && (
+                                    <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                                      {standalone.map((item) => (
+                                        <li key={item.url ?? item.number}>
+                                          <PrListRow
+                                            item={item}
+                                            compact
+                                            onSelect={() => void onOpenRepoPr(repo.cwd, item)}
+                                          />
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </div>
                         )}
                       </div>
                     </div>

@@ -67,11 +67,11 @@ export function HunkHeader({
     <>
       <header
         className={cn(
-          'flex min-h-10 items-center justify-between gap-3 bg-surface px-4 max-[960px]:min-h-0 max-[960px]:flex-wrap max-[960px]:gap-2 max-[960px]:px-3 max-[960px]:py-2',
+          'flex min-h-10 items-center justify-between gap-2 bg-surface px-4',
           collapsed ? 'rounded-lg' : 'rounded-t-lg border-b border-border-subtle',
         )}
       >
-        <div className="flex min-w-0 items-center gap-2 font-mono text-sm max-[960px]:flex-auto">
+        <div className="flex min-w-0 flex-1 items-center gap-2 font-mono text-sm">
           {onToggleCollapse ? (
             <button
               type="button"
@@ -108,10 +108,10 @@ export function HunkHeader({
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 max-[960px]:w-full max-[960px]:flex-wrap max-[960px]:justify-start max-[960px]:gap-x-2 max-[960px]:gap-y-1">
+        <div className="flex shrink-0 items-center gap-2">
           <span
             className={cn(
-              'whitespace-nowrap font-mono text-xs font-medium text-ink-muted',
+              'whitespace-nowrap font-mono text-xs font-medium text-ink-muted max-[640px]:hidden',
               LAYER_TEXT_CLASS[hunk.layer],
             )}
           >
@@ -192,6 +192,11 @@ export function HunkHeader({
                       <span className="rounded-sm bg-accent-soft px-1.5 py-px text-accent">
                         {ref.symbol}
                       </span>
+                      {ref.kind === 'test' && (
+                        <span className="rounded-sm bg-success-soft px-1.5 py-px text-[10.5px] font-medium text-success">
+                          {t('테스트')}
+                        </span>
+                      )}
                     </span>
                     {refHref && (
                       <a
