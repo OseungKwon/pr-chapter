@@ -801,9 +801,12 @@ export async function startViewerServer(
         ? path.resolve(requestedCwd)
         : await resolveCwdForSession(currentSession, currentSessionCwd);
         const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
-        const annotateCache = async (items: PrListItem[]): Promise<PrListItem[]> => {
+        const annotateCacheForCwd = async (
+          cwdForCache: string,
+          items: PrListItem[],
+        ): Promise<PrListItem[]> => {
           const { cacheTtlDays } = await readSettings();
-          const syncMap = await readCachedPrSyncMap(targetCwd, cacheTtlDays);
+          const syncMap = await readCachedPrSyncMap(cwdForCache, cacheTtlDays);
           return items.map((item) => {
             const prId = computePrCacheId(item.url);
             if (!prId) return { ...item, cacheStatus: undefined };
@@ -816,10 +819,51 @@ export async function startViewerServer(
           });
         };
 
+        if (filter === 'all' && !requestedCwd) {
+          const registeredRepos = await readRecentRepos();
+          const seenRepoNames = new Set<string>();
+          const ghRepos = registeredRepos.filter((r) => {
+            if (!r.repoFullName) return false;
+            const key = r.repoFullName.toLowerCase();
+            if (seenRepoNames.has(key)) return false;
+            seenRepoNames.add(key);
+            return true;
+          });
+          if (ghRepos.length > 0) {
+            const perRepoLists = await Promise.all(
+              ghRepos.map(async (repo) => {
+                const repoCacheKey = `${repo.cwd}|all|${state}`;
+                const cachedRepo = prListCache.get(repoCacheKey);
+                let items: PrListItem[];
+                if (!forceRefresh && cachedRepo && Date.now() - cachedRepo.fetchedAt < PR_LIST_CACHE_TTL_MS) {
+                  items = cachedRepo.prs;
+                } else {
+                  try {
+                    items = await listOpenPrs(repo.cwd, 'all', state);
+                    prListCache.set(repoCacheKey, { fetchedAt: Date.now(), prs: items });
+                  } catch {
+                    return [] as PrListItem[];
+                  }
+                }
+                const withRepo = items.map((item) => ({
+                  ...item,
+                  repoFullName: item.repoFullName ?? repo.repoFullName,
+                }));
+                return annotateCacheForCwd(repo.cwd, withRepo);
+              }),
+            );
+            const merged = perRepoLists
+              .flat()
+              .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+            sendJson(res, 200, { prs: merged });
+            return;
+          }
+        }
+
         const cacheKey = `${targetCwd}|${filter}|${state}`;
         const cached = prListCache.get(cacheKey);
         if (!forceRefresh && cached && Date.now() - cached.fetchedAt < PR_LIST_CACHE_TTL_MS) {
-          sendJson(res, 200, { prs: await annotateCache(cached.prs) });
+          sendJson(res, 200, { prs: await annotateCacheForCwd(targetCwd, cached.prs) });
           return;
         }
         const prs =
@@ -829,7 +873,7 @@ export async function startViewerServer(
               ? await searchMyPrs(targetCwd, 'authored', state)
               : await listOpenPrs(targetCwd, filter, state);
         prListCache.set(cacheKey, { fetchedAt: Date.now(), prs });
-        sendJson(res, 200, { prs: await annotateCache(prs) });
+        sendJson(res, 200, { prs: await annotateCacheForCwd(targetCwd, prs) });
       } catch (err) {
         sendJson(res, 400, {
           error:

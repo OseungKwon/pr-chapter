@@ -188,7 +188,23 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
           return;
         }
         const data = (await res.json()) as { lines: DiffLine[]; totalLines: number };
-        if (!data.lines || data.lines.length === 0) return;
+        if (!data.lines || data.lines.length === 0) {
+          if (direction === 'down') {
+            setSession((prev) => {
+              if (!prev || prev.id !== requestSessionId) return prev;
+              const target = prev.hunks[hunkId];
+              if (!target || target.filePath !== hunk.filePath) return prev;
+              return {
+                ...prev,
+                hunks: {
+                  ...prev.hunks,
+                  [hunkId]: { ...target, canExpandDown: false },
+                },
+              };
+            });
+          }
+          return;
+        }
 
         setSession((prev) => {
           if (!prev || prev.id !== requestSessionId) return prev;
@@ -196,11 +212,20 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
           if (!target || target.filePath !== hunk.filePath) return prev;
           const nextLines =
             direction === 'up' ? [...data.lines, ...target.lines] : [...target.lines, ...data.lines];
+          const lastFetchedLine = data.lines[data.lines.length - 1]?.newLine ?? 0;
+          const reachedEnd =
+            direction === 'down' && (end >= data.totalLines || lastFetchedLine >= data.totalLines);
           return {
             ...prev,
             hunks: {
               ...prev.hunks,
-              [hunkId]: { ...target, lines: nextLines },
+              [hunkId]: {
+                ...target,
+                lines: nextLines,
+                ...(direction === 'down'
+                  ? { canExpandDown: reachedEnd ? false : target.canExpandDown }
+                  : {}),
+              },
             },
           };
         });

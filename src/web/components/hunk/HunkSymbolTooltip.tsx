@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { LinkExternalIcon } from '@primer/octicons-react';
 import type { ExternalCallerRef, ViewMode } from '../../../shared/types';
 import { detectHighlightLanguage, highlightLine } from '../../lib/highlight';
@@ -115,7 +116,7 @@ export function HunkSymbolTooltip({
   if (!hint?.floating) return null;
 
   if (pinned) {
-    return (
+    return createPortal(
       <div
         className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4"
         role="dialog"
@@ -234,11 +235,12 @@ export function HunkSymbolTooltip({
             )}
           </div>
         </div>
-      </div>
+      </div>,
+      document.body,
     );
   }
 
-  return (
+  return createPortal(
     <div
       className={`pointer-events-none fixed z-[60] max-w-[340px] animate-[panel-enter_120ms_cubic-bezier(0.16,1,0.3,1)] rounded-md border border-border-strong bg-elevated px-[11px] py-2${
         hint.placeAbove ? ' -translate-y-full' : ''
@@ -260,6 +262,7 @@ export function HunkSymbolTooltip({
           )}
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

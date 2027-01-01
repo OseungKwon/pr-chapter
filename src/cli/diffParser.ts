@@ -182,6 +182,16 @@ export function parseUnifiedDiff(rawDiff: string): DiffHunk[] {
       }
 
       hunkIndex++;
+      const isNewOrDeletedFile =
+        (oldStart === 0 && oldLines === 0) || (newStart === 0 && newLines === 0);
+      let trailingContext = 0;
+      for (let k = hunkLines.length - 1; k >= 0; k--) {
+        if (hunkLines[k].type === 'context') trailingContext++;
+        else break;
+      }
+      const canExpandContext = !isNewOrDeletedFile;
+      const canExpandDown = canExpandContext && trailingContext >= 3;
+
       const language = inferLanguage(currentFile);
       const baseHunk: DiffHunk = {
         id: `hunk-${hunkIndex}`,
@@ -200,7 +210,8 @@ export function parseUnifiedDiff(rawDiff: string): DiffHunk[] {
         layer: 'logic',
         isTest: false,
         isNoise: false,
-        canExpandContext: true,
+        canExpandContext,
+        canExpandDown,
       };
 
       hunks.push(classifyHunk(baseHunk));

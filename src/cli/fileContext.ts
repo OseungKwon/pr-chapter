@@ -69,8 +69,21 @@ export async function readFileContextLines(params: {
     content = await readWorkingFile();
   }
 
-  const allLines = content.replace(/\r\n/g, '\n').split('\n');
+  const normalizedContent = content.replace(/\r\n/g, '\n');
+  const allLines = normalizedContent.split('\n');
+  if (allLines.length > 0 && normalizedContent.endsWith('\n')) {
+    allLines.pop();
+  }
   const totalLines = allLines.length;
+  if (totalLines === 0 || start > totalLines || end < 1) {
+    return {
+      filePath: normalizedRel,
+      start,
+      end,
+      totalLines,
+      lines: [],
+    };
+  }
   const safeStart = Math.max(1, Math.min(start, totalLines));
   const safeEnd = Math.max(safeStart, Math.min(end, totalLines));
 

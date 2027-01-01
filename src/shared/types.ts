@@ -84,6 +84,7 @@ export interface DiffHunk {
   movedFrom?: MovedFromInfo;
   renameSummary?: RenamePair[];
   canExpandContext: boolean;
+  canExpandDown?: boolean;
   symbols?: string[];
   externalCallers?: ExternalCallerRef[];
 }

@@ -270,7 +270,7 @@ export const HunkCard = memo(function HunkCard({ hunk, collapsible = true }: Hun
             )}
           </div>
 
-          {hunk.canExpandContext && (
+          {hunk.canExpandContext && hunk.canExpandDown !== false && (
             <button
               type="button"
               className={CONTEXT_EXPAND_BTN_CLASS}
