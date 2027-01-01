@@ -52,12 +52,12 @@ npm run build
 npm start
 ```
 
-The viewer opens at `http://127.0.0.1:4173`. If the current repository has local changes they open immediately; otherwise the home screen opens so you can pick a repository or PR. To link `pr-chapter` globally so you can run it from any repository:
+The viewer opens at `http://127.0.0.1:4173`. With no review source specified, it opens the home screen so you can pick a repository or PR. To link `pr-chapter` globally so you can run it from any repository:
 
 ```sh
 npm link
 cd /path/to/your/repo
-pr-chapter                 # Local diff or home screen
+pr-chapter --local         # Open the local Git diff
 pr-chapter --pr 42         # Open a specific GitHub PR
 ```
 
@@ -75,11 +75,11 @@ From the `pr-chapter` checkout, save the built CLI path and move into the reposi
 viewer="$PWD/dist/cli/index.js"
 cd /path/to/your/repo
 
-node "$viewer"                             # Local working tree diff (auto AI CLI)
-node "$viewer" --ai none                   # Local diff with rule-based grouping only
+node "$viewer" --local                     # Local Git diff (auto AI CLI)
+node "$viewer" --local --ai none           # Local diff with rule-based grouping only
 node "$viewer" --staged --ai none          # Staged changes only
 node "$viewer" --base main --head HEAD     # Branch or commit range
-node "$viewer" --no-cache                  # Ignore cached analysis and run again
+node "$viewer" --local --no-cache          # Analyze the local diff without using the cache
 ```
 
 ### GitHub PRs
@@ -93,11 +93,16 @@ node "$viewer" --pr https://github.com/owner/repo/pull/42
 
 You can also browse and switch repositories or PRs directly inside the viewer's home screen. CI checks, review submission, and merging run with the permissions of your active `gh` account. If you sign in while the viewer is running, open **Settings → GitHub account → Refresh**.
 
+### Updating the viewer
+
+After updating and rebuilding pr-chapter, restart the local server to load the new backend. Save any comment draft you are editing, then reload the PR tab once to load the updated viewer.
+
 ### CLI Options
 
 | Option | Description |
 | --- | --- |
 | `--pr <number\|url>` | Load a GitHub PR through `gh` |
+| `--local` | Open the current repository's local Git diff |
 | `--base <ref>` / `--head <ref>` | Compare a specific Git ref range |
 | `--staged` | Review staged changes only |
 | `--ai <auto\|agy\|claude\|gemini\|codex\|none>` | Choose the local AI CLI, or `none` for rule-based grouping |
@@ -127,8 +132,8 @@ The UI follows your browser's preferred supported language and falls back to Eng
    - **Noise**: lockfiles and generated files (`package-lock.json`, `dist/`, `*.snap`, `*.min.*`, `*.generated.*`), whitespace/formatting/semicolon-only edits, import-only or comment-only edits, and structurally moved or renamed code.
    - **Tests**: test files and stories are flagged separately and kept folded underneath their matching feature group instead of being hidden.
    - **Code layers**: `config`, `types`, `logic`, and `caller` are inferred from file paths and diff patterns.
-3. **Build symbol context & objective risk signals** (`symbolGraph.ts`, `blastRadius.ts`, `riskSignals.ts`)
-   The server extracts changed symbols, searches the local repository for external callers (blast radius), and attaches rule-based risk signals per group—such as missing tests, public signature changes, error handling, DB/schema changes, auth/security paths, and external I/O or retry logic—without LLM commentary.
+3. **Prepare symbol context** (`symbolGraph.ts`, `blastRadius.ts`)
+   The server builds symbol context for feature grouping.
 4. **Group into features** (`aiGrouper.ts`)
    - **With an AI CLI (`agy`, `claude`, `codex`, `gemini`)**: the server sends compact file lists and hunk excerpts and asks for:
      - `groups`: feature titles and short 1–2 line summaries
@@ -137,7 +142,7 @@ The UI follows your browser's preferred supported language and falls back to Eng
      - `symbolNotes`: brief descriptions for key changed symbols
    - **Without AI (`--ai none`, offline, or CLI failure)**: falls back cleanly to local rule-based grouping.
 5. **Verify 100% completeness** (`enforceCompleteMapping`)
-   Before sending the session to the browser, the server checks that every hunk is assigned to exactly one group. Any missed hunk is recovered into a feature group or the noise section so coverage stays transparent.
+   Before enabling feature view, the server checks that every hunk is assigned to exactly one group and places any missed hunks in a feature group or the noise section. It also attaches rule-based risk signals, including missing tests and public signature changes.
 6. **Review in the browser**
    The React viewer loads the session over HTTP, streams live progress during reanalysis, and supports baseline deltas (review only what changed since your last check), inline comment drafts, review submission, and merge actions.
 
@@ -149,7 +154,7 @@ The web server listens only on `127.0.0.1`. When AI analysis is enabled, pr-chap
 - **AI & cache defaults:** `~/.config/pr-chapter/settings.json`
 - **Comment drafts & display preferences:** browser `localStorage`
 
-With caching enabled, explicitly re-analyzing replaces the previous result for the same PR or local diff, engine, and language. When a PR gets a small follow-up commit (up to **25** changed/new hunks and **≤ 35%** of non-noise hunks), **incremental reanalysis** reuses the existing chapter assignments and sends only the existing group summaries plus the new hunks to the AI CLI—preserving chapter order and titles while cutting prompt size and wait time. Larger changes or explicit full refreshes fall back to full analysis.
+With caching enabled, explicitly re-analyzing replaces the previous result for the same PR or local diff, engine, and language. When a PR gets a small follow-up commit (up to **35** changed or new hunks, accounting for at most **55%** of non-noise hunks), **incremental reanalysis** reuses existing chapter assignments. The AI CLI receives the existing group summaries and the changed hunks. Larger changes or explicit full refreshes use full analysis.
 
 In a benchmark against this repository's real PR #3 (`codex` CLI, 42 existing hunks + 3 new hunks):
 

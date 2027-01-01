@@ -4,6 +4,8 @@ import { buildPrStackMap } from '../src/shared/prStack.js';
 import { computeOverlapsFromFileMap } from '../src/cli/conflictRadar.js';
 import { buildEditorHref } from '../src/web/lib/editorLink.js';
 import { detectHighlightLanguage } from '../src/web/lib/highlight.js';
+import { matchesPrRoute, parseRoute } from '../src/web/lib/routes.js';
+import { createDemoSession } from './fixtures/sampleSession.js';
 
 test('buildPrStackMap links stacked PRs, bridges merged parents, and guards against cycles', () => {
   const openPrs = [
@@ -96,4 +98,26 @@ test('detectHighlightLanguage maps common extensions and Dockerfiles', () => {
   assert.equal(detectHighlightLanguage('scripts/run.py'), 'python');
   assert.equal(detectHighlightLanguage('infra/Dockerfile.prod'), 'dockerfile');
   assert.equal(detectHighlightLanguage('README'), 'plaintext');
+});
+
+test('a full PR link distinguishes repositories sharing the same PR number', async () => {
+  const demo = await createDemoSession();
+  const session = {
+    ...demo,
+    meta: { ...demo.meta, kind: 'github-pr' as const, prUrl: 'https://github.com/example/current/pull/42', prNumber: 42 },
+  };
+  for (const [path, matches] of [
+    ['/pr/example/current/42', true],
+    ['/pr/example/other/42', false],
+    ['/pr/example/current/420', false],
+    ['/pr/42', true],
+    ['/pr/420', false],
+  ] as const) {
+    const route = parseRoute(path, '?group=grp-2');
+    assert.equal(route.kind, 'pr');
+    if (route.kind === 'pr') {
+      assert.equal(route.groupId, 'grp-2');
+      assert.equal(matchesPrRoute(session, route), matches, path);
+    }
+  }
 });

@@ -22,6 +22,7 @@ import { useInlineComments } from './hooks/useInlineComments';
 import { useAnalyzeStream } from './hooks/useAnalyzeStream';
 import { useAppShortcuts } from './hooks/useAppShortcuts';
 import { useReviewSession } from './hooks/useReviewSession';
+import { useReviewDetails } from './hooks/useReviewDetails';
 import {
   ReviewWorkspaceProvider,
   type ReviewWorkspaceContextValue,
@@ -169,12 +170,28 @@ export function App() {
     settings: env.settings,
     hasActiveComments,
     onBeforeSwitch: handleBeforeSwitch,
-    onSessionReady: review.applySession,
+    onSessionReady: review.applyAnalyzedSession,
   });
   setAnalyzeErrorRef.current = stream.setAnalyzeError;
 
+  const analyzeRouteRef = useRef(stream.reanalyze);
+  analyzeRouteRef.current = stream.reanalyze;
+  const routePrRef = review.pendingPrRoute?.prRef;
+  useEffect(() => {
+    if (!routePrRef) return;
+    const navigation = new AbortController();
+    void analyzeRouteRef.current({ source: 'pr', prRef: routePrRef }, navigation.signal);
+    return () => navigation.abort();
+  }, [routePrRef]);
+
   const isSwitching = stream.analyzingState?.mode === 'switch';
   const switchingTargetLabel = isSwitching ? (stream.analyzingState?.targetLabel ?? null) : null;
+  const reviewDetails = useReviewDetails(
+    review.session,
+    !review.showHome && !review.pendingPrRoute && !isSwitching,
+    readingScrollRef,
+    review.setExistingComments,
+  );
   const {
     update: prUpdate,
     pendingUpdate: pendingPrUpdate,
@@ -184,7 +201,6 @@ export function App() {
     Boolean(stream.analyzingState),
   );
   const prStatusState = usePrStatus(review.session, Boolean(stream.analyzingState));
-
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     saveTheme(theme);
@@ -211,7 +227,7 @@ export function App() {
   }, [review.session, switchingTargetLabel, t]);
 
   useAppShortcuts({
-    enabled: Boolean(review.session) && !review.showHome && !isSwitching && !viewport.mobileRailOpen,
+    enabled: Boolean(review.session) && !review.showHome && !review.pendingPrRoute && !isSwitching && !viewport.mobileRailOpen,
     modalOpen: activeModal !== null,
     session: review.session,
     activeGroup: review.activeGroup,
@@ -426,7 +442,7 @@ export function App() {
 
   const session = review.session;
 
-  if (!review.activeGroup || !workspaceValue) {
+  if (!review.activeGroup || !workspaceValue || review.pendingPrRoute) {
     if (stream.analyzingState || stream.analyzeError || stream.cancelledTarget) {
       return (
         <div className="grid min-h-screen grid-cols-[var(--rail-width)_minmax(0,1fr)] bg-canvas max-[960px]:grid-cols-1">
@@ -499,6 +515,9 @@ export function App() {
         </div>
       );
     }
+    if (review.pendingPrRoute) {
+      return <AppBootSkeleton variant="review" ariaLabel={t('변경 내역을 불러오는 중입니다...')} />;
+    }
     return homeView;
   }
 
@@ -524,7 +543,6 @@ export function App() {
 
   const primaryHunks = activeGroup.kind === 'noise' ? visibleNoiseHunks : visibleLogicHunks;
   const isReanalyzing = stream.analyzingState?.mode === 'reanalyze';
-
   return (
     <ReviewWorkspaceProvider value={workspaceValue}>
       <div className="grid min-h-screen grid-cols-[var(--rail-width)_minmax(0,1fr)] bg-canvas max-[960px]:grid-cols-1">
@@ -565,6 +583,19 @@ export function App() {
                   isReanalyzing ? ' pointer-events-none opacity-50' : ''
                 }`}
               >
+                {(reviewDetails.status === 'loading' || reviewDetails.status === 'error') && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border-subtle px-0.5 pb-2 text-xs text-ink-muted">
+                    <div role="status" className="flex flex-wrap gap-x-4 gap-y-1">
+                      {reviewDetails.status === 'loading' && <span>{t('기존 댓글 불러오는 중')}</span>}
+                      {reviewDetails.status === 'error' && <span>{t(reviewDetails.error ?? '기존 댓글을 불러오지 못했어요.')}</span>}
+                    </div>
+                    {reviewDetails.status === 'error' && reviewDetails.canRetry && (
+                      <button type="button" className="cursor-pointer text-accent hover:underline" onClick={reviewDetails.retryComments}>
+                        {t('재시도')}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <WorkspaceBanners
                   prUpdate={prUpdate}
                   refreshBlocked={stream.refreshBlocked}
@@ -632,18 +663,18 @@ export function App() {
                       <EmptyState>
                         {activeGroup.kind === 'noise'
                           ? review.deltaOnly
-                            ? t('이전 리뷰 이후 새로 바뀐 노이즈 블록이 없어요.')
+                            ? t('이전 리뷰 이후 새로 바뀐 노이즈 구간이 없어요.')
                             : t('분리된 노이즈 변경이 없어요.')
                           : review.deltaOnly
-                            ? t('이전 리뷰 이후 이 기능에서 새로 바뀐 블록이 없어요.')
-                            : t('이 계층에는 변경 블록이 없어요. 상단에서 전체를 선택해 확인해 주세요.')}
+                            ? t('이전 리뷰 이후 이 기능에서 새로 바뀐 구간이 없어요.')
+                            : t('이 계층에는 변경 구간이 없어요. 상단에서 전체를 선택해 확인해 주세요.')}
                       </EmptyState>
                     )}
 
                     {activeGroup.kind !== 'noise' && (
                       <CollapsibleDrawer
                         id="tests-drawer"
-                        title={t('관련 테스트 {0}개 블록', visibleTestHunks.length)}
+                        title={t('관련 테스트 변경 구간 {0}개', visibleTestHunks.length)}
                         hunks={visibleTestHunks}
                         open={review.testsOpen}
                         onToggle={() => review.setTestsOpen((v) => !v)}

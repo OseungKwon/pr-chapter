@@ -161,7 +161,7 @@ export function TopBar() {
             aria-pressed={deltaOnly}
             aria-label={t('새 변경 {0}건만 보기', deltaCount)}
             onClick={onToggleDeltaOnly}
-            title={t('지난번 확인한 이후 새로 바뀐 블록만 보기')}
+            title={t('지난번 확인한 이후 새로 바뀐 구간만 보기')}
           >
             <GitCommitIcon size={ICON_SIZE.sm} />
             <span className="max-[960px]:hidden">{t('새 변경 {0}', deltaCount)}</span>

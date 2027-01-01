@@ -116,6 +116,7 @@ export interface PrSourceMeta {
   headRef?: string;
   author?: string;
   repoName: string;
+  staged?: boolean;
   isSynthetic?: boolean;
 }
 
@@ -239,6 +240,12 @@ export interface PrListItem {
   cacheStatus?: 'synced' | 'stale';
   overlaps?: PrOverlapConflict[];
   stack?: PrStackInfo;
+}
+
+export interface PrListResponse {
+  prs?: PrListItem[];
+  error?: string;
+  failedRepos?: string[];
 }
 
 export interface PrThreadComment {

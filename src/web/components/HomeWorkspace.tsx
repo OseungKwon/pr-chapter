@@ -63,6 +63,7 @@ export function HomeWorkspace({
                 showSkeleton={home.prs.showSkeleton}
                 loading={home.prs.loading}
                 error={home.prs.error}
+                failedRepos={home.prs.failedRepos}
                 totalCount={home.prs.list.length}
                 prs={home.prs.filtered}
                 selectedIndex={home.selectedIndex}

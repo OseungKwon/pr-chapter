@@ -196,7 +196,7 @@ async function main(): Promise<void> {
     console.log('  홈 화면에서 PR 또는 로컬 git diff를 선택하세요.');
   } else {
     console.log(
-      `  PR: ${session.meta.title} (${session.coverage.mappedHunks}/${session.coverage.totalHunks} hunks 매핑, ${session.engineLabel})`,
+      `  PR: ${session.meta.title} (${session.coverage.mappedHunks}/${session.coverage.totalHunks} 변경 구간 매핑, ${session.engineLabel})`,
     );
   }
   console.log('  종료하려면 Ctrl+C를 누르세요.');

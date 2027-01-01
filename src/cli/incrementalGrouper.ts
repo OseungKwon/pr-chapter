@@ -86,7 +86,7 @@ export function buildIncrementalPrompt(
   const langRule =
     language === 'en'
       ? 'Write all titles, summaries, and symbolNotes in English.'
-      : '모든 title, summary, symbolNotes는 한국어로 작성하세요.';
+      : '모든 title, summary, symbolNotes는 한국어로 작성하고 diff hunk는 변경 구간이라고 표현하세요.';
 
   const prompt = [
     'You are incrementally updating an existing PR feature grouping after new commits.',

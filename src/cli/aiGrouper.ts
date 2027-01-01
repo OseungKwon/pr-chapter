@@ -34,8 +34,9 @@ export type AnalyzeProgressCallback = (event: {
 }) => void;
 import { trackAiBlocks } from './aiBlockProgress.js';
 import {
+  buildReviewDelta,
   computeDiffHash,
-  computeHunkFingerprint,
+  getSeenSnapshotKey,
   readCachedSession,
   readLatestCachedSessionForPr,
   readSeenSnapshot,
@@ -81,16 +82,17 @@ export function aiCliEnvironment(): NodeJS.ProcessEnv {
 const CLI_ENGINES_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedCliEngines: {
   fetchedAt: number;
+  path: string;
   engines: Array<'agy' | 'claude' | 'gemini' | 'codex'>;
 } | null = null;
 
 export async function detectAvailableCliEngines(): Promise<Array<'agy' | 'claude' | 'gemini' | 'codex'>> {
-  if (cachedCliEngines && Date.now() - cachedCliEngines.fetchedAt < CLI_ENGINES_CACHE_TTL_MS) {
+  const searchPath = aiCliEnvironment().PATH ?? '';
+  if (cachedCliEngines?.path === searchPath && Date.now() - cachedCliEngines.fetchedAt < CLI_ENGINES_CACHE_TTL_MS) {
     return cachedCliEngines.engines;
   }
   const candidates: Array<'agy' | 'claude' | 'gemini' | 'codex'> = ['agy', 'claude', 'codex', 'gemini'];
-  const env = aiCliEnvironment();
-  const pathDirs = (env.PATH || '').split(delimiter).filter(Boolean);
+  const pathDirs = searchPath.split(delimiter).filter(Boolean);
   const isWin = process.platform === 'win32';
   const exts = isWin ? ['', '.exe', '.cmd', '.bat'] : [''];
   const mode = isWin ? fsConstants.F_OK : fsConstants.X_OK;
@@ -105,7 +107,7 @@ export async function detectAvailableCliEngines(): Promise<Array<'agy' | 'claude
     }),
   );
   const engines = checks.filter((b): b is 'agy' | 'claude' | 'gemini' | 'codex' => b !== null);
-  cachedCliEngines = { fetchedAt: Date.now(), engines };
+  cachedCliEngines = { fetchedAt: Date.now(), path: searchPath, engines };
   return engines;
 }
 
@@ -170,18 +172,19 @@ function buildPrompt(
   }
 
   const prompt = [
-    '당신은 코드 리뷰어가 PR을 기능 흐름별로 빠르게 읽을 수 있도록 변경 블록(hunk)을 묶어주는 도우미입니다.',
+    '당신은 코드 리뷰어가 PR을 기능 흐름별로 빠르게 읽을 수 있도록 변경 구간을 묶어주는 도우미입니다.',
     '코드 품질을 평가하거나 장황한 리뷰 코멘트를 쓰지 마세요. 기능 단위 묶음과 1~2문장의 짧은 요약, 주요 함수/심볼의 역할 설명만 작성하세요.',
     `Write every group title, group summary, and symbol description in ${outputLanguage}. Preserve file paths and code identifiers.`,
+    ...(language === 'ko' ? ['한국어 설명에서 diff hunk는 변경 구간이라고 표현하세요.'] : []),
     '',
     ...contextLines,
     '',
     '규칙:',
     '1. groups는 2~6개 사이로, 리뷰어가 읽기 좋은 기능 흐름 순서대로 정렬하고 id를 "g1", "g2", ... 로 붙이세요.',
     '2. fileMap에 아래 입력 파일 목록의 모든 filePath를 빠짐없이 한 번씩 넣고 가장 잘 맞는 그룹 id("g1" 등)에 매핑하세요.',
-    '3. 대부분의 단일 기능 파일은 fileMap만으로 충분하지만, types.ts·server.ts·App.tsx·en.json처럼 한 파일 안에 서로 다른 기능의 hunk가 섞인 공용 파일은 반드시 hunkOverrides에 짧은 id("h1" 등) → 해당 기능 그룹 id를 지정해 hunk 단위로 분리하세요. 예: types.ts의 캐시 타입은 "g1", PR 목록 타입은 "g2"로 분리.',
-    '4. 테스트 hunk(isTest: true)는 관련 기능 그룹으로 매핑하면 서버가 자동으로 test 영역으로 분리합니다.',
-    '5. symbolNotes에는 입력 hunk의 symbols 중 핵심 함수/타입/인터페이스의 역할을 한 문장으로 적으세요.',
+    '3. 대부분의 단일 기능 파일은 fileMap만으로 충분하지만, types.ts·server.ts·App.tsx·en.json처럼 한 파일 안에 서로 다른 기능의 변경 구간이 섞인 공용 파일은 반드시 hunkOverrides에 짧은 id("h1" 등) → 해당 기능 그룹 id를 지정해 변경 구간 단위로 분리하세요. 예: types.ts의 캐시 타입은 "g1", PR 목록 타입은 "g2"로 분리.',
+    '4. 테스트 변경 구간(isTest: true)은 관련 기능 그룹으로 매핑하면 서버가 자동으로 test 영역으로 분리합니다.',
+    '5. symbolNotes에는 입력 변경 구간의 symbols 중 핵심 함수/타입/인터페이스의 역할을 한 문장으로 적으세요.',
     '6. 반드시 아래 JSON 형식만 출력하고 마크다운 코드펜스나 부가 설명을 붙이지 마세요.',
     '7. 도구 호출, 파일 읽기, 셸 명령을 실행하지 말고 아래 입력만으로 즉시 JSON을 출력하세요.',
     '{"groups":[{"id":"g1","title":"<title>","summary":"<summary>"}],"fileMap":{"src/example.ts":"g1"},"hunkOverrides":{"h14":"g2"},"symbolNotes":{"handlePaymentWebhook":"<description>"}}',
@@ -189,7 +192,7 @@ function buildPrompt(
     `입력 파일 목록 (${filePaths.length}개):`,
     JSON.stringify(filePaths),
     '',
-    `입력 hunk 목록 (${compact.length}개):`,
+    `입력 변경 구간 목록 (${compact.length}개):`,
     JSON.stringify(compact),
   ].join('\n');
 
@@ -516,8 +519,8 @@ function groupHeuristically(nonNoiseHunks: DiffHunk[], language: Language): Feat
       : `${domain ?? '루트 설정'} 영역 변경`;
     const summary = english
       ? `Changes in ${filesLabel}${suffix} (logic: ${logicCount}, tests: ${testCount}).`
-      : `${filesLabel}${suffix}에서 핵심 로직 ${logicCount}개 블록${
-          testCount > 0 ? `과 관련 테스트 ${testCount}개 블록` : ''
+      : `${filesLabel}${suffix}에서 핵심 로직 변경 구간 ${logicCount}개${
+          testCount > 0 ? `과 관련 테스트 변경 구간 ${testCount}개` : ''
         }을 수정했습니다.`;
 
     groups.push({
@@ -641,7 +644,7 @@ export function enforceCompleteMapping(
       title: language === 'en' ? 'Other changes' : '기타 변경사항',
       summary: language === 'en'
         ? 'Changes left over after automatic grouping.'
-        : '자동 분류에서 누락되지 않도록 별도로 모은 나머지 변경 블록입니다.',
+        : '자동 분류에서 누락되지 않도록 별도로 모은 나머지 변경 구간입니다.',
       kind: 'feature',
       logicHunkIds: sortByLayer(missedLogic, hunkMap),
       testHunkIds: sortByLayer(missedTest, hunkMap),
@@ -699,7 +702,7 @@ export async function buildReviewSession(params: {
   onProgress?.({
     stage: 'parse',
     label: '심볼 그래프 · 호출부 분석 중',
-    detail: '{0}개 파일 · {1}개 hunk',
+    detail: '파일 {0}개 · 변경 구간 {1}개',
     detailValues: [uniqueFiles, hunks.length],
   });
   const symbolGraph = buildSymbolGraph(hunks);
@@ -707,7 +710,6 @@ export async function buildReviewSession(params: {
     ...h,
     symbols: symbolGraph.hunkSymbols.get(h.id) ?? h.symbols,
   }));
-  const prKey = meta.prNumber ? `pr-${meta.prNumber}` : meta.headRef ?? meta.title;
   const [availableCliEngines, enrichedHunks, repoRoot, existingComments, prevSeen] =
     await Promise.all([
       detectAvailableCliEngines(),
@@ -716,23 +718,14 @@ export async function buildReviewSession(params: {
         .then(({ stdout }) => stdout.trim() || undefined)
         .catch(() => cwd),
       meta.kind === 'github-pr' && meta.prNumber
-        ? fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal)
+        ? fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal).catch(() => undefined)
         : Promise.resolve(undefined),
-      readSeenSnapshot(cwd, prKey),
+      readSeenSnapshot(cwd, getSeenSnapshotKey(meta)),
     ]);
   signal?.throwIfAborted();
   const nonNoiseHunks = enrichedHunks.filter((h) => !h.isNoise);
   const diffHash = computeDiffHash(enrichedHunks);
-  const seenFingerprints = new Set(prevSeen?.hunkFingerprints);
-  const delta = prevSeen
-    ? {
-        previousSha: prevSeen.headSha,
-        previousSeenAt: prevSeen.seenAt,
-        changedHunkIds: enrichedHunks
-          .filter((h) => !seenFingerprints.has(computeHunkFingerprint(h)))
-          .map((h) => h.id),
-      }
-    : undefined;
+  const delta = buildReviewDelta(enrichedHunks, prevSeen);
 
   const targetCli: 'agy' | 'claude' | 'gemini' | 'codex' | null =
     preferredEngine === 'none'
@@ -799,7 +792,7 @@ export async function buildReviewSession(params: {
           stage: 'ai',
           label: '{0} CLI 증분 분석 중',
           labelValues: [targetCli],
-          detail: '변경 hunk {0}개만 분석 (기존 그룹 재사용)',
+          detail: '새로 바뀐 구간 {0}개만 분석 (기존 그룹 재사용)',
           detailValues: [incrementalPlan.changedHunks.length],
           receivedBytes: 0,
         });
@@ -813,7 +806,7 @@ export async function buildReviewSession(params: {
         });
         onProgress?.({
           stage: 'validate',
-          label: '응답 검증 및 누락 hunk 매핑 중',
+          label: '응답을 검증하고 누락된 변경 구간을 배정하는 중',
         });
         const extracted = extractJsonResponse(raw);
         if (extracted?.groups) {
@@ -862,7 +855,7 @@ export async function buildReviewSession(params: {
           stage: 'ai',
           label: '{0} CLI 실행 중',
           labelValues: [targetCli],
-          detail: aiTimeoutSeconds === null ? '{0}개 핵심 hunk' : '{0}개 핵심 hunk · 최대 {1}초',
+          detail: aiTimeoutSeconds === null ? '핵심 변경 구간 {0}개' : '핵심 변경 구간 {0}개 · 최대 {1}초',
           detailValues: aiTimeoutSeconds === null
             ? [nonNoiseHunks.length]
             : [nonNoiseHunks.length, aiTimeoutSeconds],
@@ -879,7 +872,7 @@ export async function buildReviewSession(params: {
         });
         onProgress?.({
           stage: 'validate',
-          label: '응답 검증 및 누락 hunk 매핑 중',
+          label: '응답을 검증하고 누락된 변경 구간을 배정하는 중',
         });
         const extracted = extractJsonResponse(raw);
         if (extracted?.groups) {

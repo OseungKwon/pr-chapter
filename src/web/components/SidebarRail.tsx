@@ -65,7 +65,7 @@ export function SidebarRail() {
         <strong className="font-semibold text-ink-primary">
           {session.coverage.mappedHunks}/{session.coverage.totalHunks}
         </strong>{' '}
-        {t('hunks · 매핑')}{' '}
+        {t('변경 구간 · 매핑')}{' '}
         <span className="font-semibold text-success">{coveragePct}%</span>
       </span>
       <span className="inline-flex gap-1.5">

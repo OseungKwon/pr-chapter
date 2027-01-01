@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DiffLine, HunkLayer, InlineCommentDraft, ReviewSession } from '../../shared/types';
-import { buildSessionPath, OVERVIEW_GROUP_ID, parseRoute, syncBrowserUrl } from '../lib/routes';
+import { buildSessionPath, matchesPrRoute, OVERVIEW_GROUP_ID, parseRoute, syncBrowserUrl, type PrRoute } from '../lib/routes';
 
 interface UseReviewSessionOptions {
   onSyncComments: (session: ReviewSession) => void;
@@ -18,11 +18,20 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
   const [showHome, setShowHome] = useState(
     () => parseRoute(window.location.pathname, window.location.search).kind === 'home',
   );
+  const [pendingPrRoute, setPendingPrRoute] = useState<PrRoute | null>(null);
+  const pendingPrRouteRef = useRef<PrRoute | null>(null);
+  const setPrRoute = useCallback((route: PrRoute | null) => {
+    pendingPrRouteRef.current = route;
+    setPendingPrRoute(route);
+  }, []);
 
   const applySession = useCallback(
-    (next: ReviewSession) => {
+    (next: ReviewSession, groupId?: string) => {
+      const defaultGroup = next.groups[0]?.id ?? '';
+      const requestedGroupExists = groupId === OVERVIEW_GROUP_ID
+        || next.groups.some((group) => group.id === groupId);
       setSession(next);
-      setActiveGroupId(next.groups[0]?.id ?? '');
+      setActiveGroupId(requestedGroupExists ? (groupId ?? defaultGroup) : defaultGroup);
       setSelectedLayer('all');
       setTestsOpen(false);
       setDeltaOnly(false);
@@ -32,18 +41,30 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
     [onSyncComments],
   );
 
+  const applyAnalyzedSession = useCallback((next: ReviewSession, routePrRef?: string) => {
+    const route = pendingPrRouteRef.current;
+    if (route?.prRef !== routePrRef) return;
+    if (route) setPrRoute(null);
+    applySession(next, route ? (route.groupId ?? OVERVIEW_GROUP_ID) : undefined);
+  }, [applySession, setPrRoute]);
+
+  const setExistingComments = useCallback((id: string, comments: NonNullable<ReviewSession['existingComments']>) => {
+    setSession((current) => current?.id === id ? { ...current, existingComments: comments } : current);
+  }, []);
+
   useEffect(() => {
-    if (!session) return;
+    if (!session || pendingPrRoute) return;
     if (showHome) {
       syncBrowserUrl('/', 'replace');
       return;
     }
     syncBrowserUrl(buildSessionPath(session, activeGroupId || undefined), 'replace');
-  }, [session, activeGroupId, showHome]);
+  }, [session, activeGroupId, showHome, pendingPrRoute]);
 
   useEffect(() => {
     const onPopState = () => {
       const route = parseRoute(window.location.pathname, window.location.search);
+      setPrRoute(route.kind === 'pr' && session && !matchesPrRoute(session, route) ? route : null);
       if (route.kind === 'home') {
         setShowHome(true);
         return;
@@ -57,7 +78,7 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [session, setPrRoute]);
 
   useEffect(() => {
     let active = true;
@@ -72,22 +93,12 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
       .then((data) => {
         if (!active || !data) return;
         const route = parseRoute(window.location.pathname, window.location.search);
-        applySession(data);
-        if (route.kind === 'home') {
-          setShowHome(true);
-          syncBrowserUrl('/', 'replace');
-          return;
-        }
-        if ((route.kind === 'pr' || route.kind === 'local') && route.groupId) {
-          setActiveGroupId(route.groupId);
-        }
-        syncBrowserUrl(
-          buildSessionPath(
-            data,
-            route.kind === 'pr' || route.kind === 'local' ? route.groupId : undefined,
-          ),
-          'replace',
-        );
+        const needsPr = route.kind === 'pr' && !matchesPrRoute(data, route);
+        setPrRoute(needsPr ? route : null);
+        setShowHome(route.kind === 'home');
+        applySession(data, route.kind === 'pr' && !needsPr
+          ? (route.groupId ?? OVERVIEW_GROUP_ID)
+          : route.kind === 'local' ? route.groupId : undefined);
       })
       .catch((err) => {
         if (active) {
@@ -99,13 +110,13 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
     return () => {
       active = false;
     };
-  }, [applySession]);
+  }, [applySession, setPrRoute]);
 
   const isOverviewActive = activeGroupId === OVERVIEW_GROUP_ID;
 
   const activeGroup = useMemo(() => {
     if (!session) return null;
-    return session.groups.find((g) => g.id === activeGroupId) ?? session.groups[0] ?? null;
+    return session.groups.find((group) => group.id === activeGroupId) ?? session.groups[0] ?? null;
   }, [session, activeGroupId]);
 
   const deltaHunkSet = useMemo(
@@ -177,6 +188,7 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
 
       const requestSessionId = session.id;
       const qs = new URLSearchParams({
+        session: requestSessionId,
         path: hunk.filePath,
         start: String(start),
         end: String(end),
@@ -184,7 +196,8 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
       try {
         const res = await fetch(`/api/file-context?${qs.toString()}`);
         if (!res.ok) {
-          onContextError('주변 코드 컨텍스트를 불러오지 못했어요.');
+          const data = await res.json().catch(() => null) as { error?: string } | null;
+          onContextError(data?.error ?? '주변 코드 컨텍스트를 불러오지 못했어요.');
           return;
         }
         const data = (await res.json()) as { lines: DiffLine[]; totalLines: number };
@@ -238,16 +251,22 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
 
   const markDeltaSeen = useCallback(async () => {
     const requestSessionId = session?.id;
+    if (!requestSessionId) return;
     try {
-      const res = await fetch('/api/delta/mark-seen', { method: 'POST' });
-      if (!res.ok) return;
+      const query = new URLSearchParams({ session: requestSessionId });
+      const res = await fetch(`/api/delta/mark-seen?${query}`, { method: 'POST' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null) as { error?: string } | null;
+        onContextError(data?.error ?? '기준점 저장에 실패했어요.');
+        return;
+      }
       const next = (await res.json()) as ReviewSession;
-      setSession((prev) => (requestSessionId && prev?.id !== requestSessionId ? prev : next));
+      setSession((prev) => prev?.id === requestSessionId ? { ...prev, delta: next.delta } : prev);
       setDeltaOnly(false);
     } catch {
       // ignore network failure
     }
-  }, [session?.id]);
+  }, [session?.id, onContextError]);
 
   const jumpToComment = useCallback(
     (comment: InlineCommentDraft) => {
@@ -300,9 +319,10 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
   );
 
   const goHome = useCallback(() => {
+    setPrRoute(null);
     syncBrowserUrl('/', 'push');
     setShowHome(true);
-  }, []);
+  }, [setPrRoute]);
 
   const toggleDeltaOnly = useCallback(() => setDeltaOnly((v) => !v), []);
 
@@ -326,7 +346,9 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
     showHome,
     setShowHome,
     goHome,
-    applySession,
+    applyAnalyzedSession,
+    setExistingComments,
+    pendingPrRoute,
     selectGroup,
     expandContext,
     markDeltaSeen,

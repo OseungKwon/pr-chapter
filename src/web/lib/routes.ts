@@ -7,6 +7,8 @@ export type ParsedRoute =
   | { kind: 'local'; groupId?: string }
   | { kind: 'pr'; prRef: string; groupId?: string };
 
+export type PrRoute = Extract<ParsedRoute, { kind: 'pr' }>;
+
 export function parseRoute(pathname: string, search = ''): ParsedRoute {
   const params = new URLSearchParams(search);
   const groupId = params.get('group') || undefined;
@@ -51,6 +53,14 @@ export function buildSessionPath(session: ReviewSession, groupId?: string): stri
     return `${base}?${params.toString()}`;
   }
   return base;
+}
+
+export function matchesPrRoute(session: ReviewSession, route: PrRoute): boolean {
+  if (session.meta.kind !== 'github-pr') return false;
+  if (/^\d+$/.test(route.prRef)) return session.meta.prNumber === Number(route.prRef);
+  const canonicalRoute = parseRoute(buildSessionPath(session));
+  return canonicalRoute.kind === 'pr'
+    && canonicalRoute.prRef.toLowerCase() === route.prRef.toLowerCase();
 }
 
 export function syncBrowserUrl(path: string, mode: 'push' | 'replace' = 'replace') {
