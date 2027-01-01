@@ -293,7 +293,7 @@ printf '%s\\n' '[{"number":1,"title":"Available PR","url":"https://github.com/ex
   assert.match(failedResult.error ?? '', /gh auth login/);
 });
 
-test('streams a usable diff before AI and reuses background lookups for the same session', {
+test('completes analysis before opening the review and reuses session lookups', {
   skip: process.platform === 'win32' ? 'The CLI fixtures use a POSIX shell.' : false,
 }, async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'pr-chapter-progressive-'));
@@ -369,26 +369,24 @@ const timer = setInterval(() => {
       return event;
     };
     let event = await readEvent();
+    while (event.type === 'progress' && event.stage !== 'ai') event = await readEvent();
+    assert.equal(event.stage, 'ai');
+    await writeFile(join(cwd, 'allow-ai'), '');
     while (event.type === 'progress') event = await readEvent();
-    assert.equal(event.type, 'diff');
-    const preview = event.session;
-    assert.ok(preview?.analysisPending);
-    assert.equal(preview.meta.title, title);
-    assert.equal(preview.groups.length, 0);
-    const query = new URLSearchParams({ session: preview.id });
+    assert.equal(event.type, 'done');
+    assert.ok(event.session);
+    assert.equal(event.session.meta.title, title);
+    const query = new URLSearchParams({ session: event.session.id });
     const commentsUrl = `${server.url}/api/session/comments?${query}`;
     assert.equal((await fetch(commentsUrl)).status, 502);
+    // The blocking analysis still scans callers once. Test the session lookup separately.
+    await writeFile(join(cwd, 'scans'), '');
     assert.equal((await fetch(`${server.url}/api/session/callers?${query}`)).status, 204);
     const callersQuery = new URLSearchParams({ ...Object.fromEntries(query), symbol: 'catalog', excludeFile: 'example.ts' });
     const callersResponse = await fetch(`${server.url}/api/blast-radius?${callersQuery}`);
     assert.equal((await callersResponse.json()).callers[0].filePath, 'caller.ts');
     assert.equal(await readFile(join(cwd, 'scans'), 'utf8'), 'scan\n');
 
-    await writeFile(join(cwd, 'allow-ai'), '');
-    event = await readEvent();
-    while (event.type === 'progress') event = await readEvent();
-    assert.equal(event.type, 'done');
-    assert.equal(event.session?.id, preview.id);
     assert.equal(event.session?.groups[0]?.title, 'Catalog update', event.session?.aiFallbackReason);
     assert.equal(event.session?.symbolNotes?.catalog, 'Value used by the catalog.');
     await writeFile(join(cwd, 'allow-comments'), '');

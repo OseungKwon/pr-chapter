@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff } from './gitSource.js';
-import { buildReviewSession, createDiffPreview, detectAvailableCliEngines } from './aiGrouper.js';
+import { buildReviewSession, detectAvailableCliEngines } from './aiGrouper.js';
 import type { ReviewSession } from '../shared/types.js';
 import { readSettings, startViewerServer } from './server.js';
 import path from 'node:path';
@@ -142,7 +142,16 @@ async function main(): Promise<void> {
     console.log(`GitHub PR (${args.pr}) 변경 내역을 불러오는 중...`);
     const loaded = await loadGithubPrDiff(args.pr, cwd);
     const hunks = parseUnifiedDiff(loaded.rawDiff);
-    session = createDiffPreview(hunks, loaded.meta, cwd, loaded.headSha);
+    session = await buildReviewSession({
+      hunks,
+      meta: loaded.meta,
+      preferredEngine: args.ai,
+      aiTimeoutSeconds,
+      cwd,
+      headSha: loaded.headSha,
+      noCache: args.noCache,
+      cacheTtlDays,
+    });
   } else if (args.local || args.base || args.head || args.staged) {
     try {
       const loaded = await loadLocalGitDiff(cwd, {
@@ -155,7 +164,16 @@ async function main(): Promise<void> {
         console.log('현재 저장소에 diff가 없어 홈 화면으로 엽니다.');
         session = await createEmptySession(cwd);
       } else {
-        session = createDiffPreview(hunks, loaded.meta, cwd, loaded.headSha);
+        session = await buildReviewSession({
+          hunks,
+          meta: loaded.meta,
+          preferredEngine: args.ai,
+          aiTimeoutSeconds,
+          cwd,
+          headSha: loaded.headSha,
+          noCache: args.noCache,
+          cacheTtlDays,
+        });
       }
     } catch {
       console.log('git 저장소가 아니어서 홈 화면으로 엽니다.');
@@ -165,7 +183,7 @@ async function main(): Promise<void> {
     session = await createEmptySession(cwd);
   }
 
-  const { url, completeInitialAnalysis } = await startViewerServer({
+  const { url } = await startViewerServer({
     port: args.port,
     cwd,
     initialSession: session,
@@ -173,41 +191,18 @@ async function main(): Promise<void> {
   });
 
   console.log('');
-  const reviewPath = session.analysisPending
-    ? (session.meta.prNumber ? `/pr/${session.meta.prNumber}` : '/local')
-    : '/';
-  const reviewUrl = new URL(reviewPath, url).toString();
-  console.log(`pr-chapter 실행됨: ${reviewUrl}`);
-  if (!session.analysisPending) {
+  console.log(`pr-chapter 실행됨: ${url}`);
+  if (session.groups.length === 0) {
     console.log('  홈 화면에서 PR 또는 로컬 git diff를 선택하세요.');
   } else {
-    console.log(`  ${session.meta.title} · 변경 구간 ${session.coverage.totalHunks}개 · 기능별 분석 중`);
+    console.log(
+      `  PR: ${session.meta.title} (${session.coverage.mappedHunks}/${session.coverage.totalHunks} 변경 구간 매핑, ${session.engineLabel})`,
+    );
   }
   console.log('  종료하려면 Ctrl+C를 누르세요.');
 
   if (args.open) {
-    openBrowser(reviewUrl);
-  }
-
-  if (session.analysisPending) {
-    try {
-      const analyzed = await buildReviewSession({
-        hunks: Object.values(session.hunks),
-        meta: session.meta,
-        preferredEngine: args.ai,
-        aiTimeoutSeconds,
-        cwd,
-        headSha: session.headSha,
-        noCache: args.noCache,
-        cacheTtlDays,
-        preview: session,
-      });
-      completeInitialAnalysis(analyzed);
-      console.log(`  ${analyzed.coverage.mappedHunks}/${analyzed.coverage.totalHunks} 변경 구간 매핑 · ${analyzed.engineLabel}`);
-    } catch (error) {
-      completeInitialAnalysis({ ...session, analysisPending: false });
-      console.error('기능별 분석에 실패했어요:', error instanceof Error ? error.message : error);
-    }
+    openBrowser(url);
   }
 }
 

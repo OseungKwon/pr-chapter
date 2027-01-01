@@ -39,7 +39,6 @@ export function useAnalyzeStream({
   const [analyzeError, setAnalyzeError] = useState<{ message: string; target?: string } | null>(null);
   const [cancelledTarget, setCancelledTarget] = useState<string | null>(null);
   const [refreshBlocked, setRefreshBlocked] = useState(false);
-  const [previewId, setPreviewId] = useState<string>();
 
   const analyzeRequestRef = useRef<AbortController | null>(null);
   const lastAnalyzeRef = useRef<{ payload: ReanalyzePayload; navigationSignal?: AbortSignal } | null>(null);
@@ -68,7 +67,6 @@ export function useAnalyzeStream({
       lastAnalyzeRef.current = { payload: resolvedPayload, navigationSignal };
       setAnalyzeError(null);
       setCancelledTarget(null);
-      setPreviewId(undefined);
 
       let mode: 'switch' | 'reanalyze' = 'reanalyze';
       let targetLabel = session?.meta.title ?? t('현재 변경 내역');
@@ -188,9 +186,6 @@ export function useAnalyzeStream({
                   logs: nextLogs,
                 };
               });
-            } else if (evt.type === 'diff' && evt.session) {
-              setPreviewId(evt.session.id);
-              onSessionReady(evt.session, navigationSignal ? payload.prRef : undefined);
             } else if (evt.type === 'done' && evt.session) {
               finalSession = evt.session;
             } else if (evt.type === 'error') {
@@ -203,6 +198,14 @@ export function useAnalyzeStream({
         if (!finalSession) {
           throw new Error('분석 결과를 받지 못했어요.');
         }
+        setAnalyzingState((prev) => prev ? {
+          ...prev,
+          stage: 'validate',
+          completedStages: ['fetch', 'parse', 'cache', 'ai', 'validate'],
+          completed: true,
+        } : prev);
+        await new Promise((resolve) => window.setTimeout(resolve, 320));
+        if (signal.aborted) return;
         onSessionReady(finalSession, navigationSignal ? payload.prRef : undefined);
       } catch (err) {
         if (!signal.aborted) {
@@ -246,7 +249,6 @@ export function useAnalyzeStream({
 
   return {
     analyzingState,
-    previewId,
     analyzeError,
     setAnalyzeError,
     cancelledTarget,

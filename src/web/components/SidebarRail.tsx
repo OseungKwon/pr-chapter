@@ -11,7 +11,6 @@ import {
 } from '@primer/octicons-react';
 import { useReviewWorkspace } from '../context/ReviewWorkspaceContext';
 import { Button, cn, ICON_SIZE } from './ui';
-import { FILE_GROUP_PREFIX } from '../lib/fileGroups';
 import { OVERVIEW_GROUP_ID } from './PrOverview';
 import type { FeatureGroup } from '../../shared/types';
 
@@ -25,7 +24,6 @@ export function SidebarRail() {
   const {
     session,
     activeGroupId,
-    fileGroups,
     mobileRailOpen,
     isMobileViewport,
     switchingTargetLabel,
@@ -38,11 +36,7 @@ export function SidebarRail() {
   const onOpenSettingsDialog = () => openModal('settings');
   const onOpenPrStatusDialog = () => openModal('prStatus');
   const { t } = useLanguage();
-  const isFileView = activeGroupId.startsWith(FILE_GROUP_PREFIX);
-  const [railMode, setRailMode] = useState<'feature' | 'file'>(isFileView ? 'file' : 'feature');
-  useEffect(() => {
-    if (isFileView) setRailMode('file');
-  }, [isFileView]);
+  const [railMode, setRailMode] = useState<'feature' | 'file'>('feature');
   const coverageId = useId();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const railRef = useRef<HTMLElement>(null);
@@ -81,16 +75,46 @@ export function SidebarRail() {
     </span>
   );
 
-  const visibleRailMode = session.groups.length > 0 ? railMode : 'file';
-  const fileEntries = useMemo(() => fileGroups.map((group) => {
-    const hunks = group.logicHunkIds.map((id) => session.hunks[id]);
-    return {
-      groupId: group.id,
-      filePath: group.title,
-      additions: hunks.reduce((total, hunk) => total + hunk.additions, 0),
-      deletions: hunks.reduce((total, hunk) => total + hunk.deletions, 0),
-    };
-  }), [fileGroups, session.hunks]);
+  const fileEntries = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        filePath: string;
+        groupId: string;
+        groupTitle: string;
+        firstHunkId: string;
+        hunkCount: number;
+        additions: number;
+        deletions: number;
+      }
+    >();
+
+    for (const g of session.groups) {
+      const ids = [...g.logicHunkIds, ...g.testHunkIds, ...g.noiseHunkIds];
+      for (const hid of ids) {
+        const h = session.hunks[hid];
+        if (!h) continue;
+        const existing = map.get(h.filePath);
+        if (existing) {
+          existing.hunkCount += 1;
+          existing.additions += h.additions;
+          existing.deletions += h.deletions;
+        } else {
+          map.set(h.filePath, {
+            filePath: h.filePath,
+            groupId: g.id,
+            groupTitle: g.kind === 'noise' ? t('노이즈') : g.title,
+            firstHunkId: hid,
+            hunkCount: 1,
+            additions: h.additions,
+            deletions: h.deletions,
+          });
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => a.filePath.localeCompare(b.filePath));
+  }, [session, t]);
 
   const renderItem = (group: FeatureGroup) => {
     const isActive = group.id === activeGroupId;
@@ -259,10 +283,10 @@ export function SidebarRail() {
                     {t('PR 개요')}
                     <ChevronRightIcon size={ICON_SIZE.xs} className="text-ink-muted" aria-hidden="true" />
                   </span>
-                  {session.groups.length > 0 && coverageSummary}
+                  {coverageSummary}
                 </button>
               ) : (
-                <div className="mt-3 border-t border-border-subtle pt-3">{session.groups.length > 0 && coverageSummary}</div>
+                <div className="mt-3 border-t border-border-subtle pt-3">{coverageSummary}</div>
               )}
             </>
           )}
@@ -279,23 +303,22 @@ export function SidebarRail() {
             <div className="flex gap-4 border-b border-border-subtle px-4" role="group" aria-label={t('목록 보기 방식')}>
               <button
                 type="button"
-                aria-pressed={visibleRailMode === 'feature'}
+                aria-pressed={railMode === 'feature'}
                 className={cn(
                   RAIL_TAB_CLASS,
-                  visibleRailMode === 'feature' &&
+                  railMode === 'feature' &&
                     'font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-[2px] after:bg-accent after:content-[""]',
                 )}
-                disabled={session.groups.length === 0}
                 onClick={() => setRailMode('feature')}
               >
-                {session.groups.length > 0 ? t('기능별 {0}', featureGroups.length) : t('기능별')}
+                {t('기능별 {0}', featureGroups.length)}
               </button>
               <button
                 type="button"
-                aria-pressed={visibleRailMode === 'file'}
+                aria-pressed={railMode === 'file'}
                 className={cn(
                   RAIL_TAB_CLASS,
-                  visibleRailMode === 'file' &&
+                  railMode === 'file' &&
                     'font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-[2px] after:bg-accent after:content-[""]',
                 )}
                 onClick={() => setRailMode('file')}
@@ -305,7 +328,7 @@ export function SidebarRail() {
             </div>
 
             <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2 max-[960px]:overscroll-y-contain">
-              {visibleRailMode === 'feature' ? (
+              {railMode === 'feature' ? (
                 <>
                   {featureGroups.map(renderItem)}
                   {noiseGroups.length > 0 && (
@@ -329,7 +352,7 @@ export function SidebarRail() {
                           : 'hover:bg-surface/55',
                       )}
                       onClick={() => {
-                        onSelectGroup(file.groupId);
+                        onSelectGroup(file.groupId, file.firstHunkId);
                         if (mobileOpen) onCloseMobile();
                       }}
                     >
@@ -350,6 +373,7 @@ export function SidebarRail() {
                         <span className="overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-ink-faint">
                           {file.filePath}
                         </span>
+                        <span className="shrink-0 text-xs text-accent">{file.groupTitle}</span>
                       </div>
                     </button>
                   );

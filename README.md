@@ -93,11 +93,7 @@ node "$viewer" --pr https://github.com/owner/repo/pull/42
 
 You can also browse and switch repositories or PRs directly inside the viewer's home screen. CI checks, review submission, and merging run with the permissions of your active `gh` account. If you sign in while the viewer is running, open **Settings → GitHub account → Refresh**.
 
-### Start reviewing while analysis runs
-
-When opening a PR or local diff that needs analysis, the viewer first shows the changes by file. You can read the diff and draft inline comments while feature grouping runs. When **View by feature** becomes available, you can switch at your own pace. The viewer keeps the current file and scroll position when the analysis arrives.
-
-Existing GitHub comments and references for changed exported symbols load in the background. Incoming results preserve your scroll position, keyboard focus, and in-progress comment draft. GitHub comments are retrieved using the open PR's URL so the lookup can recover from a server restart.
+### Updating the viewer
 
 After updating and rebuilding pr-chapter, restart the local server to load the new backend. Save any comment draft you are editing, then reload the PR tab once to load the updated viewer.
 
@@ -136,8 +132,8 @@ The UI follows your browser's preferred supported language and falls back to Eng
    - **Noise**: lockfiles and generated files (`package-lock.json`, `dist/`, `*.snap`, `*.min.*`, `*.generated.*`), whitespace/formatting/semicolon-only edits, import-only or comment-only edits, and structurally moved or renamed code.
    - **Tests**: test files and stories are flagged separately and kept folded underneath their matching feature group instead of being hidden.
    - **Code layers**: `config`, `types`, `logic`, and `caller` are inferred from file paths and diff patterns.
-3. **Show the diff and prepare symbol context** (`symbolGraph.ts`, `blastRadius.ts`)
-   The viewer can show the diff by file while the server builds symbol context for feature grouping. Existing comments and external call sites load in the background.
+3. **Prepare symbol context** (`symbolGraph.ts`, `blastRadius.ts`)
+   The server builds symbol context for feature grouping.
 4. **Group into features** (`aiGrouper.ts`)
    - **With an AI CLI (`agy`, `claude`, `codex`, `gemini`)**: the server sends compact file lists and hunk excerpts and asks for:
      - `groups`: feature titles and short 1–2 line summaries

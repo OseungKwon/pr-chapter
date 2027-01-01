@@ -679,38 +679,6 @@ export function enforceCompleteMapping(
   return { groups: normalized, coverage };
 }
 
-export function createDiffPreview(
-  hunks: DiffHunk[],
-  meta: PrSourceMeta,
-  cwd: string,
-  headSha?: string,
-): ReviewSession {
-  return {
-    id: crypto.randomBytes(6).toString('hex'),
-    diffHash: computeDiffHash(hunks),
-    cached: false,
-    analysisPending: true,
-    headSha,
-    repoRoot: cwd,
-    generatedAt: new Date().toISOString(),
-    engine: 'heuristic',
-    engineLabel: ENGINE_LABELS.heuristic,
-    availableCliEngines: [],
-    meta,
-    groups: [],
-    hunks: Object.fromEntries(hunks.map((hunk) => [hunk.id, hunk])),
-    coverage: {
-      totalHunks: hunks.length,
-      mappedHunks: 0,
-      logicHunks: hunks.filter((hunk) => !hunk.isTest && !hunk.isNoise).length,
-      testHunks: hunks.filter((hunk) => hunk.isTest).length,
-      noiseHunks: hunks.filter((hunk) => hunk.isNoise).length,
-      totalAdditions: hunks.reduce((total, hunk) => total + hunk.additions, 0),
-      totalDeletions: hunks.reduce((total, hunk) => total + hunk.deletions, 0),
-    },
-  };
-}
-
 export async function buildReviewSession(params: {
   hunks: DiffHunk[];
   meta: PrSourceMeta;
@@ -724,11 +692,10 @@ export async function buildReviewSession(params: {
   noCache?: boolean;
   cacheTtlDays?: CacheTtlDays;
   refreshCache?: boolean;
-  preview?: ReviewSession;
   onProgress?: AnalyzeProgressCallback;
   signal?: AbortSignal;
 }): Promise<ReviewSession> {
-  const { hunks, meta, preferredEngine, model, reasoningEffort, cwd, headSha, noCache, onProgress, signal, preview } = params;
+  const { hunks, meta, preferredEngine, model, reasoningEffort, cwd, headSha, noCache, onProgress, signal } = params;
   const { aiTimeoutSeconds = 180, language = 'ko', refreshCache, cacheTtlDays } = params;
   signal?.throwIfAborted();
   const uniqueFiles = new Set(hunks.map((h) => h.filePath)).size;
@@ -746,18 +713,18 @@ export async function buildReviewSession(params: {
   const [availableCliEngines, enrichedHunks, repoRoot, existingComments, prevSeen] =
     await Promise.all([
       detectAvailableCliEngines(),
-      preview ? withSymbols : attachExternalCallers(withSymbols, cwd, signal),
+      attachExternalCallers(withSymbols, cwd, signal),
       execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd })
         .then(({ stdout }) => stdout.trim() || undefined)
         .catch(() => cwd),
-      !preview && meta.kind === 'github-pr' && meta.prNumber
+      meta.kind === 'github-pr' && meta.prNumber
         ? fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal).catch(() => undefined)
         : Promise.resolve(undefined),
       readSeenSnapshot(cwd, getSeenSnapshotKey(meta)),
     ]);
   signal?.throwIfAborted();
   const nonNoiseHunks = enrichedHunks.filter((h) => !h.isNoise);
-  const diffHash = preview?.diffHash ?? computeDiffHash(enrichedHunks);
+  const diffHash = computeDiffHash(enrichedHunks);
   const delta = buildReviewDelta(enrichedHunks, prevSeen);
 
   const targetCli: 'agy' | 'claude' | 'gemini' | 'codex' | null =
@@ -788,7 +755,6 @@ export async function buildReviewSession(params: {
       const groupsWithRisk = attachRiskSignals(cachedSession.groups, mergedHunks);
       return {
         ...cachedSession,
-        id: preview?.id ?? cachedSession.id,
         aiFallbackReason: unavailableEngineReason,
         meta,
         repoRoot,
@@ -953,7 +919,7 @@ export async function buildReviewSession(params: {
   const finalGroups = attachRiskSignals(mappedGroups, hunkRecord);
 
   const session: ReviewSession = {
-    id: preview?.id ?? crypto.randomBytes(6).toString('hex'),
+    id: crypto.randomBytes(6).toString('hex'),
     diffHash,
     cached: false,
     aiFallbackReason,

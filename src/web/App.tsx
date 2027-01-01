@@ -10,7 +10,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react';
-import type { AppSettings, DiffHunk, ReviewSession, ThemeId, ViewMode } from '../shared/types';
+import type { AppSettings, DiffHunk, ThemeId, ViewMode } from '../shared/types';
 import { useLanguage } from './lib/i18n';
 import { loadSavedTheme, loadViewMode, saveTheme, saveViewMode } from './lib/storage';
 import { usePrHeadUpdate } from './lib/usePrHeadUpdate';
@@ -22,7 +22,7 @@ import { useInlineComments } from './hooks/useInlineComments';
 import { useAnalyzeStream } from './hooks/useAnalyzeStream';
 import { useAppShortcuts } from './hooks/useAppShortcuts';
 import { useReviewSession } from './hooks/useReviewSession';
-import { preserveReadingPosition, useReviewDetails } from './hooks/useReviewDetails';
+import { useReviewDetails } from './hooks/useReviewDetails';
 import {
   ReviewWorkspaceProvider,
   type ReviewWorkspaceContextValue,
@@ -38,7 +38,6 @@ import { WorkspaceBanners } from './components/WorkspaceBanners';
 import { AnalyzeProgress } from './components/AnalyzeProgress';
 import { AiFallbackBanner } from './components/AiFallbackBanner';
 import { OVERVIEW_GROUP_ID } from './lib/routes';
-import { FILE_GROUP_PREFIX } from './lib/fileGroups';
 
 const CHUNK_RELOAD_KEY = 'pr-chapter:chunk-reloaded';
 
@@ -166,20 +165,12 @@ export function App() {
     [inlineComments.comments.length],
   );
 
-  const visibleSessionIdRef = useRef<string | undefined>(undefined);
-  visibleSessionIdRef.current = review.session?.id;
-  const applyAnalyzedSession = useCallback((next: ReviewSession, routePrRef?: string) => {
-    const update = () => review.applyAnalyzedSession(next, routePrRef);
-    if (next.id === visibleSessionIdRef.current) preserveReadingPosition(readingScrollRef.current, update);
-    else update();
-  }, [review.applyAnalyzedSession]);
-
   const stream = useAnalyzeStream({
     session: review.session,
     settings: env.settings,
     hasActiveComments,
     onBeforeSwitch: handleBeforeSwitch,
-    onSessionReady: applyAnalyzedSession,
+    onSessionReady: review.applyAnalyzedSession,
   });
   setAnalyzeErrorRef.current = stream.setAnalyzeError;
 
@@ -193,45 +184,14 @@ export function App() {
     return () => navigation.abort();
   }, [routePrRef]);
 
-  const isStreaming = Boolean(stream.analyzingState);
-  const showingPreview = Boolean(stream.previewId && stream.previewId === review.session?.id);
-  const isSwitching = stream.analyzingState?.mode === 'switch' && !showingPreview;
+  const isSwitching = stream.analyzingState?.mode === 'switch';
   const switchingTargetLabel = isSwitching ? (stream.analyzingState?.targetLabel ?? null) : null;
   const reviewDetails = useReviewDetails(
     review.session,
-    !review.showHome && !review.awaitingPrRoute && !isSwitching,
+    !review.showHome && !review.pendingPrRoute && !isSwitching,
     readingScrollRef,
     review.setExistingComments,
   );
-  const preview = review.session?.analysisPending ? review.session : null;
-  const completePolledPreview = review.completePolledPreview;
-  useEffect(() => {
-    if (!preview || isStreaming || review.showHome) return;
-    const controller = new AbortController();
-    const query = new URLSearchParams({ session: preview.id });
-    let timer: number;
-    const poll = async () => {
-      try {
-        const response = await fetch(`/api/session?${query}`, { signal: controller.signal });
-        const next = response.status === 409 ? { ...preview, analysisPending: false }
-          : response.status === 200 ? await response.json() as ReviewSession
-            : null;
-        if (controller.signal.aborted) return;
-        if (next && !next.analysisPending) {
-          preserveReadingPosition(readingScrollRef.current, () => completePolledPreview(next));
-          return;
-        }
-      } catch {
-        // The diff remains usable while the viewer reconnects.
-      }
-      if (!controller.signal.aborted) timer = window.setTimeout(poll, 450);
-    };
-    timer = window.setTimeout(poll, 450);
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [preview, isStreaming, review.showHome, completePolledPreview]);
   const {
     update: prUpdate,
     pendingUpdate: pendingPrUpdate,
@@ -241,12 +201,6 @@ export function App() {
     Boolean(stream.analyzingState),
   );
   const prStatusState = usePrStatus(review.session, Boolean(stream.analyzingState));
-  const isFileView = Boolean(review.activeGroup?.id.startsWith(FILE_GROUP_PREFIX));
-  const navigationSession = useMemo(() => {
-    const session = review.session;
-    return session && (isFileView || !session.groups.length) ? { ...session, groups: review.fileGroups } : session;
-  }, [isFileView, review.session, review.fileGroups]);
-
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     saveTheme(theme);
@@ -273,9 +227,9 @@ export function App() {
   }, [review.session, switchingTargetLabel, t]);
 
   useAppShortcuts({
-    enabled: Boolean(review.session) && !review.showHome && !review.awaitingPrRoute && !isSwitching && !viewport.mobileRailOpen,
+    enabled: Boolean(review.session) && !review.showHome && !review.pendingPrRoute && !isSwitching && !viewport.mobileRailOpen,
     modalOpen: activeModal !== null,
-    session: navigationSession,
+    session: review.session,
     activeGroup: review.activeGroup,
     onTogglePalette: () => setActiveModal((m) => (m === 'palette' ? null : 'palette')),
     onOpenPalette: () => setActiveModal('palette'),
@@ -345,7 +299,6 @@ export function App() {
       effectiveViewMode,
       setViewMode,
       activeGroupId: review.isOverviewActive ? OVERVIEW_GROUP_ID : review.activeGroup.id,
-      fileGroups: review.fileGroups,
       selectGroup: review.selectGroup,
       comments: inlineComments.comments,
       addComment: inlineComments.addComment,
@@ -393,7 +346,6 @@ export function App() {
   }, [
     review.session,
     review.activeGroup,
-    review.fileGroups,
     review.isOverviewActive,
     review.selectGroup,
     review.deltaHunkSet,
@@ -490,7 +442,7 @@ export function App() {
 
   const session = review.session;
 
-  if (!review.activeGroup || !workspaceValue || review.awaitingPrRoute) {
+  if (!review.activeGroup || !workspaceValue || review.pendingPrRoute) {
     if (stream.analyzingState || stream.analyzeError || stream.cancelledTarget) {
       return (
         <div className="grid min-h-screen grid-cols-[var(--rail-width)_minmax(0,1fr)] bg-canvas max-[960px]:grid-cols-1">
@@ -563,7 +515,7 @@ export function App() {
         </div>
       );
     }
-    if (review.awaitingPrRoute) {
+    if (review.pendingPrRoute) {
       return <AppBootSkeleton variant="review" ariaLabel={t('변경 내역을 불러오는 중입니다...')} />;
     }
     return homeView;
@@ -590,14 +542,7 @@ export function App() {
     : testHunks;
 
   const primaryHunks = activeGroup.kind === 'noise' ? visibleNoiseHunks : visibleLogicHunks;
-  const isReanalyzing = stream.analyzingState?.mode === 'reanalyze' && !showingPreview;
-  const fileHunkIds = isFileView ? new Set(activeGroup.logicHunkIds) : null;
-  const relatedFeature = fileHunkIds
-    ? session.groups.find((group) =>
-        [...group.logicHunkIds, ...group.testHunkIds, ...group.noiseHunkIds].some((id) => fileHunkIds.has(id)),
-      )
-    : undefined;
-
+  const isReanalyzing = stream.analyzingState?.mode === 'reanalyze';
   return (
     <ReviewWorkspaceProvider value={workspaceValue}>
       <div className="grid min-h-screen grid-cols-[var(--rail-width)_minmax(0,1fr)] bg-canvas max-[960px]:grid-cols-1">
@@ -622,7 +567,7 @@ export function App() {
             className="flex-1 px-8 pt-6 pb-[72px] max-[960px]:px-3 max-[960px]:pt-4 max-[960px]:pb-12"
             ref={readingScrollRef}
           >
-            {stream.analyzingState && !showingPreview && (
+            {stream.analyzingState && (
               <AnalyzeProgress
                 key={stream.analyzingState.startedAt}
                 progress={stream.analyzingState}
@@ -638,30 +583,15 @@ export function App() {
                   isReanalyzing ? ' pointer-events-none opacity-50' : ''
                 }`}
               >
-                {(session.analysisPending || relatedFeature || reviewDetails.status === 'loading' || reviewDetails.status === 'error') && (
+                {(reviewDetails.status === 'loading' || reviewDetails.status === 'error') && (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border-subtle px-0.5 pb-2 text-xs text-ink-muted">
                     <div role="status" className="flex flex-wrap gap-x-4 gap-y-1">
-                      {session.analysisPending && <span>{t('기능별 분석 중')}</span>}
                       {reviewDetails.status === 'loading' && <span>{t('기존 댓글 불러오는 중')}</span>}
                       {reviewDetails.status === 'error' && <span>{t(reviewDetails.error ?? '기존 댓글을 불러오지 못했어요.')}</span>}
                     </div>
                     {reviewDetails.status === 'error' && reviewDetails.canRetry && (
                       <button type="button" className="cursor-pointer text-accent hover:underline" onClick={reviewDetails.retryComments}>
                         {t('재시도')}
-                      </button>
-                    )}
-                    {relatedFeature && (
-                      <button
-                        type="button"
-                        className="cursor-pointer text-accent hover:underline"
-                        onClick={() => review.selectGroup(relatedFeature.id)}
-                      >
-                        {t('기능별 보기')}
-                      </button>
-                    )}
-                    {session.analysisPending && showingPreview && stream.analyzingState && (
-                      <button type="button" className="ms-auto cursor-pointer text-ink-muted hover:text-ink-primary" onClick={stream.cancelAnalysis}>
-                        {t('분석 취소')}
                       </button>
                     )}
                   </div>
@@ -696,7 +626,7 @@ export function App() {
                       statusLoading={prStatusState.loading}
                       onStatusChange={prStatusState.setStatus}
                       onStartReview={() => {
-                        const first = session.groups[0] ?? review.fileGroups[0];
+                        const first = session.groups[0];
                         if (first) review.selectGroup(first.id);
                       }}
                       onOpenPrStatusDialog={() => setActiveModal('prStatus')}
@@ -780,7 +710,7 @@ export function App() {
             <Suspense fallback={null}>
               <CommandPalette
                 open
-                session={navigationSession ?? session}
+                session={session}
                 onClose={() => setActiveModal(null)}
                 onSelect={review.selectGroup}
               />

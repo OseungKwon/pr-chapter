@@ -134,7 +134,6 @@ export interface ReviewSession {
   id: string;
   diffHash: string;
   cached: boolean;
-  analysisPending?: boolean;
   aiFallbackReason?: string;
   headSha?: string;
   repoRoot?: string;
@@ -344,7 +343,7 @@ export interface AiBlockProgress {
 }
 
 export interface AnalyzeProgressEvent {
-  type: 'progress' | 'diff' | 'done' | 'error';
+  type: 'progress' | 'done' | 'error';
   stage?: AnalyzeStageId;
   label?: string;
   labelValues?: Array<string | number>;

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DiffLine, HunkLayer, InlineCommentDraft, ReviewSession } from '../../shared/types';
 import { buildSessionPath, matchesPrRoute, OVERVIEW_GROUP_ID, parseRoute, syncBrowserUrl, type PrRoute } from '../lib/routes';
-import { buildFileGroups, FILE_GROUP_PREFIX } from '../lib/fileGroups';
 
 interface UseReviewSessionOptions {
   onSyncComments: (session: ReviewSession) => void;
@@ -20,21 +19,17 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
     () => parseRoute(window.location.pathname, window.location.search).kind === 'home',
   );
   const [pendingPrRoute, setPendingPrRoute] = useState<PrRoute | null>(null);
-  const [routePreviewId, setRoutePreviewId] = useState<string>();
   const pendingPrRouteRef = useRef<PrRoute | null>(null);
   const setPrRoute = useCallback((route: PrRoute | null) => {
     pendingPrRouteRef.current = route;
     setPendingPrRoute(route);
-    setRoutePreviewId(undefined);
   }, []);
 
   const applySession = useCallback(
     (next: ReviewSession, groupId?: string) => {
-      const defaultGroup = next.groups[0]?.id ?? buildFileGroups(next.hunks)[0]?.id ?? '';
+      const defaultGroup = next.groups[0]?.id ?? '';
       const requestedGroupExists = groupId === OVERVIEW_GROUP_ID
-        || next.groups.some((group) => group.id === groupId)
-        || (groupId?.startsWith(FILE_GROUP_PREFIX) && Object.values(next.hunks)
-          .some((hunk) => FILE_GROUP_PREFIX + hunk.filePath === groupId));
+        || next.groups.some((group) => group.id === groupId);
       setSession(next);
       setActiveGroupId(requestedGroupExists ? (groupId ?? defaultGroup) : defaultGroup);
       setSelectedLayer('all');
@@ -46,48 +41,16 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
     [onSyncComments],
   );
 
-  const finishPreview = useCallback((next: ReviewSession) => {
-    setSession((current) => {
-      if (current?.id !== next.id || !current.analysisPending) return current;
-      const hunks = Object.fromEntries(Object.entries(next.hunks).map(([id, hunk]) => {
-        const visible = current.hunks[id];
-        return [id, visible ? { ...hunk, lines: visible.lines, canExpandDown: visible.canExpandDown } : hunk];
-      }));
-      return { ...next, hunks, existingComments: current.existingComments ?? next.existingComments };
-    });
-  }, []);
-
-  const shownPreviewRef = useRef<string | undefined>(undefined);
   const applyAnalyzedSession = useCallback((next: ReviewSession, routePrRef?: string) => {
     const route = pendingPrRouteRef.current;
     if (route?.prRef !== routePrRef) return;
-    if (next.analysisPending) {
-      if (route?.groupId && !route.groupId.startsWith(FILE_GROUP_PREFIX)) return;
-      shownPreviewRef.current = next.id;
-      if (route) setRoutePreviewId(next.id);
-      applySession(next, route?.groupId);
-      return;
-    }
     if (route) setPrRoute(null);
-    if (shownPreviewRef.current === next.id) {
-      shownPreviewRef.current = undefined;
-      finishPreview(next);
-    } else {
-      applySession(next, route ? (route.groupId ?? OVERVIEW_GROUP_ID) : undefined);
-    }
-  }, [applySession, finishPreview, setPrRoute]);
+    applySession(next, route ? (route.groupId ?? OVERVIEW_GROUP_ID) : undefined);
+  }, [applySession, setPrRoute]);
 
   const setExistingComments = useCallback((id: string, comments: NonNullable<ReviewSession['existingComments']>) => {
     setSession((current) => current?.id === id ? { ...current, existingComments: comments } : current);
   }, []);
-
-  const completePolledPreview = useCallback((next: ReviewSession) => {
-    if (shownPreviewRef.current === next.id) {
-      shownPreviewRef.current = undefined;
-      if (pendingPrRouteRef.current) setPrRoute(null);
-    }
-    finishPreview(next);
-  }, [finishPreview, setPrRoute]);
 
   useEffect(() => {
     if (!session || pendingPrRoute) return;
@@ -134,7 +97,7 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
         setPrRoute(needsPr ? route : null);
         setShowHome(route.kind === 'home');
         applySession(data, route.kind === 'pr' && !needsPr
-          ? (route.groupId ?? (data.analysisPending ? undefined : OVERVIEW_GROUP_ID))
+          ? (route.groupId ?? OVERVIEW_GROUP_ID)
           : route.kind === 'local' ? route.groupId : undefined);
       })
       .catch((err) => {
@@ -151,14 +114,10 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
 
   const isOverviewActive = activeGroupId === OVERVIEW_GROUP_ID;
 
-  const sessionHunks = session?.hunks;
-  const fileGroups = useMemo(() => sessionHunks ? buildFileGroups(sessionHunks) : [], [sessionHunks]);
   const activeGroup = useMemo(() => {
     if (!session) return null;
-    return fileGroups.find((group) => group.id === activeGroupId)
-      ?? session.groups.find((group) => group.id === activeGroupId)
-      ?? session.groups[0] ?? fileGroups[0] ?? null;
-  }, [session, activeGroupId, fileGroups]);
+    return session.groups.find((group) => group.id === activeGroupId) ?? session.groups[0] ?? null;
+  }, [session, activeGroupId]);
 
   const deltaHunkSet = useMemo(
     () => new Set(session?.delta?.changedHunkIds ?? []),
@@ -312,7 +271,7 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
   const jumpToComment = useCallback(
     (comment: InlineCommentDraft) => {
       if (!session) return;
-      const ownerGroup = (activeGroupId.startsWith(FILE_GROUP_PREFIX) ? fileGroups : session.groups).find(
+      const ownerGroup = session.groups.find(
         (g) =>
           g.logicHunkIds.includes(comment.hunkId) ||
           g.testHunkIds.includes(comment.hunkId) ||
@@ -356,7 +315,7 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
 
       requestAnimationFrame(() => focusTarget(6));
     },
-    [session, activeGroupId, fileGroups, deltaOnly, deltaHunkSet],
+    [session, deltaOnly, deltaHunkSet],
   );
 
   const goHome = useCallback(() => {
@@ -388,11 +347,8 @@ export function useReviewSession({ onSyncComments, onContextError }: UseReviewSe
     setShowHome,
     goHome,
     applyAnalyzedSession,
-    completePolledPreview,
     setExistingComments,
     pendingPrRoute,
-    awaitingPrRoute: Boolean(pendingPrRoute && (!routePreviewId || routePreviewId !== session?.id)),
-    fileGroups,
     selectGroup,
     expandContext,
     markDeltaSeen,

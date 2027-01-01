@@ -79,7 +79,7 @@ async function detectInstalledEditors(forceRefresh = false): Promise<EditorOpenM
 }
 import { parseUnifiedDiff } from './diffParser.js';
 import { loadGithubPrDiff, loadLocalGitDiff, type LoadedDiffSource } from './gitSource.js';
-import { aiCliEnvironment, buildReviewSession, createDiffPreview, type AnalyzeProgressCallback } from './aiGrouper.js';
+import { aiCliEnvironment, buildReviewSession, type AnalyzeProgressCallback } from './aiGrouper.js';
 import { readFileContextLines } from './fileContext.js';
 import { fetchExistingPrComments, parseGithubCommentPrUrl } from './prComments.js';
 import { submitPrReview } from './reviewSubmitter.js';
@@ -436,7 +436,7 @@ async function fetchEnvironmentInfo(cwd: string, forceRefresh = false): Promise<
 
 export async function startViewerServer(
   options: ServerOptions,
-): Promise<{ url: string; completeInitialAnalysis: (session: ReviewSession) => void; close: () => Promise<void> }> {
+): Promise<{ url: string; close: () => Promise<void> }> {
   let activeCwd = options.cwd;
   let currentSessionCwd = options.cwd;
   let currentSession = options.initialSession;
@@ -539,10 +539,6 @@ export async function startViewerServer(
       const requested = reqUrl.searchParams.get('session');
       if (requested && requested !== session.id) {
         sendJson(res, 409, { error: SESSION_CHANGED });
-        return;
-      }
-      if (requested && session.analysisPending) {
-        res.writeHead(204).end();
         return;
       }
       const resolvedRoot = await resolveCwdForSession(session, currentSessionCwd);
@@ -1215,7 +1211,6 @@ export async function startViewerServer(
       cwd: string,
       onProgress?: AnalyzeProgressCallback,
       signal?: AbortSignal,
-      onDiff?: (session: ReviewSession) => void,
     ): Promise<ReviewSession> => {
       const savedSettings = await readSettings();
       signal?.throwIfAborted();
@@ -1243,11 +1238,7 @@ export async function startViewerServer(
         signal,
       };
       const analyzeDiff = (loaded: LoadedDiffSource, hunks: ReturnType<typeof parseUnifiedDiff>) => {
-        const preview = onDiff && hunks.length > 0
-          ? createDiffPreview(hunks, loaded.meta, cwd, loaded.headSha)
-          : undefined;
-        if (preview) onDiff?.(preview);
-        return buildReviewSession({ ...analysisOptions, hunks, meta: loaded.meta, headSha: loaded.headSha, preview });
+        return buildReviewSession({ ...analysisOptions, hunks, meta: loaded.meta, headSha: loaded.headSha });
       };
 
       if (source === 'pr') {
@@ -1274,7 +1265,7 @@ export async function startViewerServer(
             onProgress?.({ stage: 'cache', label: '캐시된 분석 결과를 바로 불러왔어요' });
             const { meta, hunks } = fastCached;
             const [existingComments, previous] = await Promise.all([
-              !onDiff && meta.prNumber
+              meta.prNumber
                 ? fetchExistingPrComments(cwd, meta.prNumber, meta.prUrl, signal).catch(() => undefined)
                 : Promise.resolve(undefined),
               readSeenSnapshot(cwd, getSeenSnapshotKey(meta)),
@@ -1334,7 +1325,6 @@ export async function startViewerServer(
       body: Record<string, unknown>,
       onProgress?: AnalyzeProgressCallback,
       signal?: AbortSignal,
-      onDiff?: (session: ReviewSession) => void,
     ): Promise<ReviewSession> => {
       const analysis = ++latestAnalysis;
       const prRef = typeof body.prRef === 'string' ? body.prRef.trim() : '';
@@ -1344,24 +1334,11 @@ export async function startViewerServer(
           : body.source === 'git'
             ? activeCwd
             : currentSessionCwd;
-      let preview: ReviewSession | undefined;
-      try {
-        const next = await buildReanalyzedSession(body, currentSession, cwd, onProgress, signal, onDiff && ((session) => {
-          if (signal?.aborted || analysis !== latestAnalysis) return;
-          preview = session;
-          applySession(session, cwd);
-          onDiff(session);
-        }));
-        signal?.throwIfAborted();
-        if (analysis !== latestAnalysis) throw new Error(SESSION_CHANGED);
-        applySession(next, cwd);
-        return next;
-      } catch (error) {
-        if (preview?.id === currentSession.id && currentSession.analysisPending) {
-          applySession({ ...currentSession, analysisPending: false }, cwd);
-        }
-        throw error;
-      }
+      const next = await buildReanalyzedSession(body, currentSession, cwd, onProgress, signal);
+      signal?.throwIfAborted();
+      if (analysis !== latestAnalysis) throw new Error(SESSION_CHANGED);
+      applySession(next, cwd);
+      return next;
     };
 
     if (reqUrl.pathname === '/api/reanalyze/stream' && req.method === 'POST') {
@@ -1382,9 +1359,7 @@ export async function startViewerServer(
         const body = await readJsonBody(req);
         const session = await executeReanalyze(body, (p) => {
           sendEvent({ type: 'progress', ...p });
-        }, connection.signal, (preview) => {
-          sendEvent({ type: 'diff', session: preview });
-        });
+        }, connection.signal);
         sendEvent({ type: 'done', session });
       } catch (err) {
         sendEvent({
@@ -1487,11 +1462,6 @@ export async function startViewerServer(
 
   return {
     url,
-    completeInitialAnalysis: (session) => {
-      if (currentSession.id === options.initialSession.id && currentSession.analysisPending) {
-        applySession(session, options.cwd);
-      }
-    },
     close: () => {
       callerSession.controller.abort();
       clearInterval(cacheCleanup);
