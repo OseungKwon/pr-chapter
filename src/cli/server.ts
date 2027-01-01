@@ -965,8 +965,24 @@ export async function startViewerServer(
         const status = await readPrStatus(session, cwd).catch(() => undefined);
         sendJson(res, 200, { ok: true, output: result.output, status });
       } catch (err) {
+        const session = currentSession;
+        const cwd = currentSessionCwd;
+        const status = await readPrStatus(session, cwd).catch(() => undefined);
+        if (status?.state === 'MERGED') {
+          sendJson(res, 200, {
+            ok: true,
+            status,
+            warning: 'PR은 머지되었지만 로컬 브랜치 정리 중 오류가 발생했어요.',
+          });
+          return;
+        }
+        const rawMessage = err instanceof Error ? err.message : 'PR 머지에 실패했어요.';
+        const cleaned = rawMessage.startsWith('Command failed:')
+          ? (rawMessage.split('\n').slice(1).join(' ').trim() || 'PR 머지에 실패했어요.')
+          : rawMessage;
         sendJson(res, 400, {
-          error: err instanceof Error ? err.message : 'PR 머지에 실패했어요.',
+          error: cleaned.slice(0, 400),
+          status,
         });
       }
       return;
@@ -1186,8 +1202,24 @@ export async function startViewerServer(
           return;
         }
       } catch {
-        // fall through to SPA index.html
+        // fall through to asset 404 or SPA index.html
       }
+    }
+
+    const reqExt = path.extname(safeRel).toLowerCase();
+    if (
+      reqUrl.pathname.startsWith('/assets/') ||
+      reqExt === '.js' ||
+      reqExt === '.css' ||
+      reqExt === '.map' ||
+      reqExt === '.svg' ||
+      reqExt === '.png' ||
+      reqExt === '.ico' ||
+      reqExt === '.woff2'
+    ) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Asset not found');
+      return;
     }
 
     try {

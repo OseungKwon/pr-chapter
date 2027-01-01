@@ -1,4 +1,15 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Component,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import type { AppSettings, DiffHunk, ThemeId, ViewMode } from '../shared/types';
 import { useLanguage } from './lib/i18n';
 import { loadSavedTheme, loadViewMode, saveTheme, saveViewMode } from './lib/storage';
@@ -27,25 +38,95 @@ import { AnalyzeProgress } from './components/AnalyzeProgress';
 import { AiFallbackBanner } from './components/AiFallbackBanner';
 import { OVERVIEW_GROUP_ID } from './lib/routes';
 
-const HomeWorkspace = lazy(() =>
+const CHUNK_RELOAD_KEY = 'pr-chapter:chunk-reloaded';
+
+function lazyWithReload<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+) {
+  return lazy(() =>
+    factory().catch((err) => {
+      try {
+        const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? '0');
+        if (!Number.isFinite(last) || Date.now() - last > 10_000) {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+          window.location.reload();
+          return new Promise<{ default: T }>(() => {});
+        }
+      } catch {
+        // ignore storage errors
+      }
+      throw err;
+    }),
+  );
+}
+
+class ModalErrorBoundary extends Component<
+  { children: ReactNode; onReset?: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch() {
+    // Error handled gracefully by closing/resetting the lazy modal.
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          role="alert"
+          className="fixed right-4 bottom-4 z-[80] flex items-center gap-3 rounded-md border border-danger/40 bg-elevated px-3.5 py-2.5 text-xs text-ink-primary shadow-lg"
+        >
+          <span>화면을 불러오지 못했어요. 새로고침해 주세요.</span>
+          <button
+            type="button"
+            className="cursor-pointer rounded-sm border-0 bg-accent px-2 py-1 text-xs font-medium text-accent-ink"
+            onClick={() => window.location.reload()}
+          >
+            새로고침
+          </button>
+          {this.props.onReset && (
+            <button
+              type="button"
+              className="cursor-pointer rounded-sm border-0 bg-transparent px-1.5 py-1 text-xs text-ink-muted hover:text-ink-primary"
+              onClick={() => {
+                this.setState({ hasError: false });
+                this.props.onReset?.();
+              }}
+            >
+              닫기
+            </button>
+          )}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const HomeWorkspace = lazyWithReload(() =>
   import('./components/HomeWorkspace').then((m) => ({ default: m.HomeWorkspace })),
 );
-const PrOverview = lazy(() =>
+const PrOverview = lazyWithReload(() =>
   import('./components/PrOverview').then((m) => ({ default: m.PrOverview })),
 );
-const SourceDialog = lazy(() =>
+const SourceDialog = lazyWithReload(() =>
   import('./components/SourceDialog').then((m) => ({ default: m.SourceDialog })),
 );
-const SettingsDialog = lazy(() =>
+const SettingsDialog = lazyWithReload(() =>
   import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })),
 );
-const CommandPalette = lazy(() =>
+const CommandPalette = lazyWithReload(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
 );
-const ReviewSubmitDialog = lazy(() =>
+const ReviewSubmitDialog = lazyWithReload(() =>
   import('./components/ReviewSubmitDialog').then((m) => ({ default: m.ReviewSubmitDialog })),
 );
-const PrStatusDialog = lazy(() =>
+const PrStatusDialog = lazyWithReload(() =>
   import('./components/PrStatusDialog').then((m) => ({ default: m.PrStatusDialog })),
 );
 
@@ -216,6 +297,7 @@ export function App() {
       toggleCollapseHunk: review.toggleCollapseHunk,
       expandContext: review.expandContext,
       switchingTargetLabel,
+      prState: prStatusState.status?.state,
       isAnalyzing: Boolean(stream.analyzingState),
       hasPendingPrUpdate: Boolean(pendingPrUpdate),
       pendingPrUpdateMessage: pendingPrUpdate?.latestMessage,
@@ -267,6 +349,7 @@ export function App() {
     inlineComments.updateComment,
     inlineComments.deleteComment,
     switchingTargetLabel,
+    prStatusState.status?.state,
     stream.analyzingState,
     stream.reanalyze,
     pendingPrUpdate,
@@ -294,19 +377,21 @@ export function App() {
 
   const settingsDialog =
     review.session && activeModal === 'settings' ? (
-      <Suspense fallback={null}>
-        <SettingsDialog
-          open
-          session={review.session}
-          settings={env.settings}
-          envInfo={env.envInfo}
-          envLoading={env.envLoading}
-          envError={env.envError}
-          onRefreshEnvironment={env.refreshEnvironment}
-          onClose={() => setActiveModal(null)}
-          onSave={handleSaveSettings}
-        />
-      </Suspense>
+      <ModalErrorBoundary onReset={() => setActiveModal(null)}>
+        <Suspense fallback={null}>
+          <SettingsDialog
+            open
+            session={review.session}
+            settings={env.settings}
+            envInfo={env.envInfo}
+            envLoading={env.envLoading}
+            envError={env.envError}
+            onRefreshEnvironment={env.refreshEnvironment}
+            onClose={() => setActiveModal(null)}
+            onSave={handleSaveSettings}
+          />
+        </Suspense>
+      </ModalErrorBoundary>
     ) : null;
 
   const homeView = (
@@ -572,63 +657,71 @@ export function App() {
         </div>
 
         {activeModal === 'source' && (
-          <Suspense fallback={null}>
-            <SourceDialog
-              open
-              session={session}
-              envInfo={env.envInfo}
-              onClose={() => setActiveModal(null)}
-              onGoHome={review.goHome}
-              onOpenSettings={() => setActiveModal('settings')}
-              onApply={stream.reanalyze}
-            />
-          </Suspense>
+          <ModalErrorBoundary onReset={() => setActiveModal(null)}>
+            <Suspense fallback={null}>
+              <SourceDialog
+                open
+                session={session}
+                envInfo={env.envInfo}
+                onClose={() => setActiveModal(null)}
+                onGoHome={review.goHome}
+                onOpenSettings={() => setActiveModal('settings')}
+                onApply={stream.reanalyze}
+              />
+            </Suspense>
+          </ModalErrorBoundary>
         )}
 
         {settingsDialog}
 
         {activeModal === 'palette' && (
-          <Suspense fallback={null}>
-            <CommandPalette
-              open
-              session={session}
-              onClose={() => setActiveModal(null)}
-              onSelect={review.selectGroup}
-            />
-          </Suspense>
+          <ModalErrorBoundary onReset={() => setActiveModal(null)}>
+            <Suspense fallback={null}>
+              <CommandPalette
+                open
+                session={session}
+                onClose={() => setActiveModal(null)}
+                onSelect={review.selectGroup}
+              />
+            </Suspense>
+          </ModalErrorBoundary>
         )}
 
         {activeModal === 'submit' && (
-          <Suspense fallback={null}>
-            <ReviewSubmitDialog
-              key={session.id}
-              open
-              session={session}
-              comments={inlineComments.comments}
-              onClose={() => setActiveModal(null)}
-              onDeleteComment={inlineComments.deleteComment}
-              onJumpToComment={review.jumpToComment}
-              onSubmitted={() => {
-                inlineComments.clearComments();
-                void prStatusState.refresh();
-              }}
-            />
-          </Suspense>
+          <ModalErrorBoundary onReset={() => setActiveModal(null)}>
+            <Suspense fallback={null}>
+              <ReviewSubmitDialog
+                key={session.id}
+                open
+                session={session}
+                comments={inlineComments.comments}
+                onClose={() => setActiveModal(null)}
+                onDeleteComment={inlineComments.deleteComment}
+                onJumpToComment={review.jumpToComment}
+                onSubmitted={() => {
+                  inlineComments.clearComments();
+                  void prStatusState.refresh();
+                }}
+              />
+            </Suspense>
+          </ModalErrorBoundary>
         )}
 
         {activeModal === 'prStatus' && (
-          <Suspense fallback={null}>
-            <PrStatusDialog
-              open
-              session={session}
-              status={prStatusState.status}
-              loading={prStatusState.loading}
-              statusError={prStatusState.error}
-              onRefresh={prStatusState.refresh}
-              onStatusChange={prStatusState.setStatus}
-              onClose={() => setActiveModal(null)}
-            />
-          </Suspense>
+          <ModalErrorBoundary onReset={() => setActiveModal(null)}>
+            <Suspense fallback={null}>
+              <PrStatusDialog
+                open
+                session={session}
+                status={prStatusState.status}
+                loading={prStatusState.loading}
+                statusError={prStatusState.error}
+                onRefresh={prStatusState.refresh}
+                onStatusChange={prStatusState.setStatus}
+                onClose={() => setActiveModal(null)}
+              />
+            </Suspense>
+          </ModalErrorBoundary>
         )}
       </div>
     </ReviewWorkspaceProvider>

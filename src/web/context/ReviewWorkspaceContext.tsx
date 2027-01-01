@@ -32,6 +32,7 @@ export interface ReviewWorkspaceContextValue {
   toggleCollapseHunk: (hunkId: string) => void;
   expandContext: (hunkId: string, direction: 'up' | 'down') => Promise<void>;
   switchingTargetLabel: string | null;
+  prState?: string;
   isAnalyzing: boolean;
   hasPendingPrUpdate: boolean;
   pendingPrUpdateMessage?: string;

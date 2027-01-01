@@ -130,12 +130,23 @@ export function PrStatusDialog({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { ok?: boolean; status?: PrStatusInfo; error?: string };
-      if (!res.ok) throw new Error(data.error ?? t('머지에 실패했어요.'));
+      const data = (await res.json()) as {
+        ok?: boolean;
+        status?: PrStatusInfo;
+        warning?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        if (data.status) onStatusChange(data.status);
+        else void onRefresh();
+        throw new Error(data.error ?? t('머지에 실패했어요.'));
+      }
       setMergeSuccess(
-        data.status?.state === 'MERGED'
-          ? t('PR #{0} 머지가 완료됐어요.', session.meta.prNumber)
-          : t('머지 요청을 보냈어요. PR 상태에서 진행 상황을 확인할 수 있어요.'),
+        data.warning
+          ? t(data.warning)
+          : data.status?.state === 'MERGED'
+            ? t('PR #{0} 머지가 완료됐어요.', session.meta.prNumber)
+            : t('머지 요청을 보냈어요. PR 상태에서 진행 상황을 확인할 수 있어요.'),
       );
       setConfirmMerge(false);
       if (data.status) onStatusChange(data.status);

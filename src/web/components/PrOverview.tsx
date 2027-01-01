@@ -242,7 +242,10 @@ export function PrOverview({
           <div className="flex shrink-0 items-center gap-1">
             {meta.kind === 'github-pr' && onOpenPrStatusDialog && (
               <Button variant="ghost" onClick={onOpenPrStatusDialog}>
-                <GitMergeIcon size={ICON_SIZE.xs} />
+                <GitMergeIcon
+                  size={ICON_SIZE.xs}
+                  className={prStatus?.state?.toUpperCase() === 'MERGED' ? 'text-merged' : undefined}
+                />
                 <span>{t('상태 · 머지')}</span>
               </Button>
             )}
@@ -261,6 +264,24 @@ export function PrOverview({
         </div>
 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-ink-muted">
+          {isGithubPr && prStatus?.state && (() => {
+            const upper = prStatus.state.toUpperCase();
+            return (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-sans text-[11px] font-semibold',
+                  upper === 'MERGED'
+                    ? 'bg-merged-soft text-merged'
+                    : upper === 'CLOSED'
+                      ? 'bg-danger-soft text-danger'
+                      : 'bg-success-soft text-success',
+                )}
+              >
+                {upper === 'MERGED' && <GitMergeIcon size={12} />}
+                <span>{upper === 'MERGED' ? 'Merged' : upper === 'CLOSED' ? 'Closed' : 'Open'}</span>
+              </span>
+            );
+          })()}
           {meta.kind === 'github-pr' && meta.prNumber && (
             <>
               <span className="font-semibold text-ink-primary">#{meta.prNumber}</span>

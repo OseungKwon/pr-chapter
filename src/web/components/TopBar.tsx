@@ -35,6 +35,7 @@ export function TopBar() {
     deltaHunkSet,
     deltaOnly,
     switchingTargetLabel,
+    prState,
     isAnalyzing,
     hasPendingPrUpdate,
     pendingPrUpdateMessage,
@@ -320,18 +321,34 @@ export function TopBar() {
 
         <div className="mx-1 h-[18px] w-px bg-border max-[960px]:hidden" aria-hidden="true" />
 
-        {!switchingTargetLabel && session.meta.kind === 'github-pr' && (
-          <Button
-            variant="ghost"
-            className="text-ink-muted hover:text-ink-primary max-[960px]:px-2"
-            aria-label={t('PR 상태 및 머지')}
-            title={t('PR 상태 · CI 체크 · 머지')}
-            onClick={onOpenPrStatusDialog}
-          >
-            <GitMergeIcon size={14} />
-            <span className="max-[960px]:hidden">{t('PR · 머지')}</span>
-          </Button>
-        )}
+        {!switchingTargetLabel && session.meta.kind === 'github-pr' && (() => {
+          const upperState = prState?.toUpperCase();
+          return (
+            <Button
+              variant="ghost"
+              className={cn(
+                'max-[960px]:px-2',
+                upperState === 'MERGED'
+                  ? 'bg-merged-soft text-merged hover:bg-merged-soft hover:text-merged'
+                  : upperState === 'CLOSED'
+                    ? 'bg-danger-soft text-danger hover:bg-danger-soft hover:text-danger'
+                    : 'text-ink-muted hover:text-ink-primary',
+              )}
+              aria-label={t('PR 상태 및 머지')}
+              title={t('PR 상태 · CI 체크 · 머지')}
+              onClick={onOpenPrStatusDialog}
+            >
+              <GitMergeIcon size={14} />
+              <span className="max-[960px]:hidden">
+                {upperState === 'MERGED'
+                  ? t('머지됨')
+                  : upperState === 'CLOSED'
+                    ? t('닫힘')
+                    : t('PR · 머지')}
+              </span>
+            </Button>
+          );
+        })()}
 
         <Button
           variant="primary"
