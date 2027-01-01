@@ -168,6 +168,8 @@ export function mergeIncrementalGroups(
     }
   }
 
+  if (assignedChanged.size === 0) return [];
+
   return Array.from(mergedById.values()).filter(
     (g) => g.logicHunkIds.length > 0 || g.testHunkIds.length > 0,
   );

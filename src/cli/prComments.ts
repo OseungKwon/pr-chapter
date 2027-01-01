@@ -49,11 +49,12 @@ export async function fetchExistingPrComments(
 
   try {
     const { stdout } = await execGh(
-      ['api', `repos/${owner}/${repo}/pulls/${prNumber}/comments`, '--paginate'],
+      ['api', `repos/${owner}/${repo}/pulls/${prNumber}/comments?per_page=100`, '--paginate', '--slurp'],
       { cwd, maxBuffer: 10 * 1024 * 1024, signal },
     );
-    const items = JSON.parse(stdout) as GhPullComment[];
-    if (!Array.isArray(items)) return [];
+    const pages = JSON.parse(stdout) as GhPullComment[] | GhPullComment[][];
+    const items = Array.isArray(pages) ? (pages.flat() as GhPullComment[]) : [];
+    if (items.length === 0) return [];
 
     return items
       .filter((c) => Boolean(c.path) && Boolean(c.body))

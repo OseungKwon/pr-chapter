@@ -31,8 +31,12 @@ export function trackAiBlocks(
 
   function countGroup(text: string) {
     try {
-      const group = JSON.parse(text) as { logicHunkIds?: unknown; testHunkIds?: unknown };
-      for (const list of [group.logicHunkIds, group.testHunkIds]) {
+      const group = JSON.parse(text) as {
+        logicHunkIds?: unknown;
+        testHunkIds?: unknown;
+        hunkIds?: unknown;
+      };
+      for (const list of [group.logicHunkIds, group.testHunkIds, group.hunkIds]) {
         if (!Array.isArray(list)) continue;
         for (const id of list) {
           if (typeof id === 'string' && expectedIds.has(id)) seenIds.add(id);

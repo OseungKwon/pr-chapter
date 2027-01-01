@@ -134,7 +134,8 @@ export async function detectPrOverlaps(
   }
 
   const targetPrs = openPrs.slice(0, 20);
-  const promise = (async () => {
+  let promise!: Promise<Record<number, PrOverlapConflict[]>>;
+  promise = (async () => {
     try {
       const fileMap = await fetchPrFilesBatch(cwd, targetPrs);
       if (!fileMap) return {};
@@ -142,7 +143,9 @@ export async function detectPrOverlaps(
       overlapCache.set(cwd, { fetchedAt: Date.now(), overlaps });
       return overlaps;
     } finally {
-      inFlightRequests.delete(cwd);
+      if (inFlightRequests.get(cwd) === promise) {
+        inFlightRequests.delete(cwd);
+      }
     }
   })();
 

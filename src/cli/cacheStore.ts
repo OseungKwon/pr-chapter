@@ -79,6 +79,7 @@ export async function readCachedSessionByPrUrl(
   prUrl: string,
   expectedHeadSha: string | undefined,
   ttlDays: CacheTtlDays = DEFAULT_CACHE_TTL_DAYS,
+  filter?: { language?: 'ko' | 'en'; engine?: string },
 ): Promise<ReviewSession | null> {
   const prId = computePrCacheId(prUrl);
   if (!prId) return null;
@@ -86,16 +87,21 @@ export async function readCachedSessionByPrUrl(
   if (await hasMergeMarker(dirPath, prId)) return null;
   const cutoff = Date.now() - ttlDays * DAY_MS;
   const prefix = `pr-${prId}-`;
+  const safeEngine = filter?.engine?.replace(/[^a-z0-9_-]/gi, '');
+  const langSuffix = filter?.language === 'en' ? '-en' : '';
   const files = await fs.readdir(dirPath).catch(() => []);
 
   let newest: { mtime: number; session: ReviewSession } | null = null;
   for (const file of files) {
     if (!file.startsWith(prefix) || !isAnalysisFile(file)) continue;
+    if (filter?.language === 'en' && !file.endsWith('-en.json')) continue;
+    if (filter?.language === 'ko' && file.endsWith('-en.json')) continue;
+    if (safeEngine && !file.endsWith(`-${safeEngine}${langSuffix}.json`)) continue;
     const fullPath = path.join(dirPath, file);
     const mtime = await readCacheMtime(fullPath);
     if (mtime === undefined || mtime <= cutoff) continue;
     const envelope = await readFreshCacheEnvelope(fullPath, cutoff);
-    if (!envelope) continue;
+    if (!envelope || envelope.schemaVersion !== CACHE_SCHEMA_VERSION || !envelope.session?.meta) continue;
     if (expectedHeadSha && envelope.session.headSha !== expectedHeadSha) continue;
     if (!newest || mtime > newest.mtime) {
       newest = { mtime, session: envelope.session };

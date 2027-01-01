@@ -237,9 +237,9 @@ export async function fetchPrThreads(
       'graphql',
       '-f',
       `query=${query}`,
-      '-F',
+      '-f',
       `owner=${repoInfo.owner}`,
-      '-F',
+      '-f',
       `repo=${repoInfo.repo}`,
       '-F',
       `number=${session.meta.prNumber}`,
@@ -306,7 +306,7 @@ export async function replyToPrThread(
   `;
 
   await runGh(
-    ['api', 'graphql', '-f', `query=${mutation}`, '-F', `threadId=${threadId}`, '-F', `body=${body}`],
+    ['api', 'graphql', '-f', `query=${mutation}`, '-f', `threadId=${threadId}`, '-f', `body=${body}`],
     cwd,
   );
 }
@@ -325,7 +325,7 @@ export async function setPrThreadResolved(
     }
   `;
 
-  await runGh(['api', 'graphql', '-f', `query=${mutation}`, '-F', `threadId=${threadId}`], cwd);
+  await runGh(['api', 'graphql', '-f', `query=${mutation}`, '-f', `threadId=${threadId}`], cwd);
 }
 
 export async function fetchPrStatus(
@@ -445,7 +445,11 @@ export async function fetchPrMetaOptions(
 
   const [collabOut, labelOut] = await Promise.all([
     runGh([`api`, `repos/${owner}/${repo}/collaborators?per_page=100`], cwd, 8_000).catch(() => '[]'),
-    runGh(['label', 'list', '--limit', '100', '--json', 'name,color,description'], cwd, 8_000).catch(() => '[]'),
+    runGh(
+      ['label', 'list', '--repo', `${owner}/${repo}`, '--limit', '100', '--json', 'name,color,description'],
+      cwd,
+      8_000,
+    ).catch(() => '[]'),
   ]);
 
   let collaborators: string[] = [];

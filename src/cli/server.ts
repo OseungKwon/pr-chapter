@@ -303,14 +303,45 @@ export interface ServerOptions {
   initialSession: ReviewSession;
 }
 
+const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024;
+
 async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.length;
+    if (totalBytes > MAX_JSON_BODY_BYTES) {
+      throw new Error('요청 본문이 너무 큽니다.');
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
   if (!raw) return {};
-  return JSON.parse(raw) as Record<string, unknown>;
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('올바른 JSON 객체 요청이 아니에요.');
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function isAllowedHostHeader(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return true;
+  const host = hostHeader.trim().toLowerCase();
+  return /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(host);
+}
+
+function isAllowedOriginHeader(originHeader: string | undefined): boolean {
+  if (!originHeader) return true;
+  try {
+    const parsed = new URL(originHeader);
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]')
+    );
+  } catch {
+    return false;
+  }
 }
 
 function sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
@@ -424,6 +455,22 @@ export async function startViewerServer(
     resolveCwdForPrUrl(session.meta.prUrl ?? '', fallback);
 
   const server = http.createServer(async (req, res) => {
+    try {
+    if (!isAllowedHostHeader(req.headers.host)) {
+      sendJson(res, 403, { error: '허용되지 않은 Host 헤더입니다.' });
+      return;
+    }
+    if (!isAllowedOriginHeader(req.headers.origin) || req.headers['sec-fetch-site'] === 'cross-site') {
+      sendJson(res, 403, { error: '허용되지 않은 Origin 요청입니다.' });
+      return;
+    }
+    if (req.headers.origin && (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE')) {
+      const ct = req.headers['content-type'];
+      if (ct && !ct.toLowerCase().includes('application/json')) {
+        sendJson(res, 415, { error: 'application/json 요청만 허용됩니다.' });
+        return;
+      }
+    }
     const reqUrl = new URL(req.url ?? '/', `http://127.0.0.1:${options.port}`);
 
     if (reqUrl.pathname === '/api/session' && req.method === 'GET') {
@@ -589,8 +636,9 @@ export async function startViewerServer(
           });
           return;
         }
-        activeCwd = target;
-        const info = await fetchEnvironmentInfo(activeCwd);
+        const info = await fetchEnvironmentInfo(target);
+        activeCwd = info.cwd;
+        await upsertRecentRepo(info);
         sendJson(res, 200, info);
       } catch (err) {
         sendJson(res, 400, {
@@ -666,7 +714,7 @@ export async function startViewerServer(
           ? `pr-${currentSession.meta.prNumber}`
           : currentSession.meta.headRef ?? currentSession.meta.title;
         const snapshot = await writeSeenSnapshot(
-          options.cwd,
+          currentSessionCwd,
           prKey,
           Object.values(currentSession.hunks),
           currentSession.headSha,
@@ -784,7 +832,7 @@ export async function startViewerServer(
 
     if (reqUrl.pathname === '/api/pr/threads' && req.method === 'GET') {
       try {
-        const threads = await fetchPrThreads(currentSession, options.cwd);
+        const threads = await fetchPrThreads(currentSession, currentSessionCwd);
         sendJson(res, 200, { threads });
       } catch (err) {
         sendJson(res, 400, {
@@ -803,8 +851,8 @@ export async function startViewerServer(
           sendJson(res, 400, { error: 'threadId와 답글 내용이 필요해요.' });
           return;
         }
-        await replyToPrThread(threadId, text, options.cwd);
-        const threads = await fetchPrThreads(currentSession, options.cwd);
+        await replyToPrThread(threadId, text, currentSessionCwd);
+        const threads = await fetchPrThreads(currentSession, currentSessionCwd);
         sendJson(res, 200, { threads });
       } catch (err) {
         sendJson(res, 400, {
@@ -823,8 +871,8 @@ export async function startViewerServer(
           sendJson(res, 400, { error: 'threadId가 필요해요.' });
           return;
         }
-        await setPrThreadResolved(threadId, resolved, options.cwd);
-        const threads = await fetchPrThreads(currentSession, options.cwd);
+        await setPrThreadResolved(threadId, resolved, currentSessionCwd);
+        const threads = await fetchPrThreads(currentSession, currentSessionCwd);
         sendJson(res, 200, { threads });
       } catch (err) {
         sendJson(res, 400, {
@@ -923,7 +971,7 @@ export async function startViewerServer(
             body: typeof body.body === 'string' ? body.body : '',
             comments: Array.isArray(body.comments) ? body.comments : [],
           },
-          options.cwd,
+          currentSessionCwd,
         );
         sendJson(res, 200, result);
       } catch (err) {
@@ -982,6 +1030,10 @@ export async function startViewerServer(
             prRef,
             expectedHeadSha,
             savedSettings.cacheTtlDays,
+            {
+              language,
+              engine: engine === 'auto' ? undefined : engine === 'none' ? 'heuristic' : engine,
+            },
           );
           if (fastCached) {
             onProgress?.({ stage: 'cache', label: '캐시된 분석 결과를 바로 불러왔어요' });
@@ -1137,6 +1189,15 @@ export async function startViewerServer(
     } catch {
       res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Web UI bundle not built yet. Run "npm run build" first.');
+    }
+    } catch (err) {
+      if (!res.headersSent) {
+        sendJson(res, 500, {
+          error: err instanceof Error ? err.message : '서버 내부 오류가 발생했어요.',
+        });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
 

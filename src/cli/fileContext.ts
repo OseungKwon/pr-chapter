@@ -43,6 +43,17 @@ export async function readFileContextLines(params: {
     throw new Error('허용되지 않은 파일 경로입니다.');
   }
 
+  const readWorkingFile = async (): Promise<string> => {
+    const [realRoot, realTarget] = await Promise.all([
+      fs.realpath(repoRoot),
+      fs.realpath(absPath),
+    ]);
+    if (!realTarget.startsWith(realRoot + path.sep)) {
+      throw new Error('허용되지 않은 파일 경로입니다.');
+    }
+    return fs.readFile(realTarget, 'utf8');
+  };
+
   let content: string;
   if (ref && ref !== 'working') {
     try {
@@ -52,10 +63,10 @@ export async function readFileContextLines(params: {
       });
       content = stdout;
     } catch {
-      content = await fs.readFile(absPath, 'utf8');
+      content = await readWorkingFile();
     }
   } else {
-    content = await fs.readFile(absPath, 'utf8');
+    content = await readWorkingFile();
   }
 
   const allLines = content.replace(/\r\n/g, '\n').split('\n');
